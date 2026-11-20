@@ -55,6 +55,8 @@ def event_type(key: str, phase: str) -> tuple[str, str]:
             return f"line.audio.{phase}", rest
         case "review":
             return f"shot.review.{phase}", rest
+        case "sound":
+            return f"sound.{rest}.{phase}", "sound"
         case "edit":
             return f"timeline.edit.{phase}", "timeline"
         case _:

@@ -21,6 +21,7 @@ class AudioItem(BaseModel):
     start_s: float
     kind: Literal["voice", "music", "sfx"]
     volume: float = 1.0
+    max_s: float | None = None    # corta o som (com fade) para não invadir o shot seguinte
 
 
 class Subtitle(BaseModel):
@@ -37,6 +38,7 @@ class Timeline(BaseModel):
     clips: list[TimelineClip]
     audio: list[AudioItem] = []
     subtitles: list[Subtitle] = []
+    credits: list[str] = []     # sons que exigem crédito (licença CC BY)
 
     @staticmethod
     def overlap(clip: TimelineClip) -> float:

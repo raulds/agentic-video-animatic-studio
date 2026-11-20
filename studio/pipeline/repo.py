@@ -8,12 +8,14 @@ from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.orm import Session
 
 from studio.db.models import AgentRun, Artifact, Asset, Client, Story
+from studio.schemas.sound import SoundDesign, SoundFetch
 from studio.schemas import (Briefing, Casting, ClientProfile, Script, StoryConcept, Storyboard,
                             StyleBible, Timeline)
 
 ARTIFACT_TYPES: dict[str, type[BaseModel]] = {
     "concept": StoryConcept, "script": Script, "style_bible": StyleBible,
     "storyboard": Storyboard, "casting": Casting, "timeline": Timeline,
+    "sound_design": SoundDesign, "sound_fetch": SoundFetch,
 }
 
 
@@ -55,6 +57,14 @@ def save_artifact(s: Session, story_id, kind: str, model: BaseModel, feedback: s
 def invalidate_artifact(s: Session, story_id, kind: str) -> None:
     s.execute(update(Artifact).where(Artifact.story_id == story_id, Artifact.kind == kind,
                                      Artifact.is_current).values(is_current=False))
+
+
+def load_raw(story_id, kind: str) -> dict | None:
+    """O JSON do artefato atual, numa sessão própria."""
+    from studio.db import session
+    with session() as s:
+        art = current_artifact(s, story_id, kind)
+        return dict(art.data) if art else None
 
 
 def load(s: Session, story_id, kind: str):

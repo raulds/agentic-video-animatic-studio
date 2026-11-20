@@ -25,7 +25,7 @@ ACTIVE = ("queued", "running")
 PAUSE_PER_LINE = 1.1   # medido: respiros, trocas de shot e shots sem fala (~1,0–1,2 s por fala)
 
 # prefixo da chave do job → actor Dramatiq (ver studio/tasks.py)
-ACTORS = {"agent": "agent_task", "review": "agent_task", "image": "image_task", "audio": "audio_task",
+ACTORS = {"agent": "agent_task", "review": "agent_task", "sound": "agent_task", "image": "image_task", "audio": "audio_task",
           "edit": "render_task", "render": "render_task"}
 
 
@@ -71,6 +71,10 @@ def missing_work(s: Session, story: Story) -> list[str]:
                 todo.append(f"wait:{owner}")     # espera a referência ficar pronta
             elif review and "review" not in assets[owner].meta:
                 todo.append(f"review:{owner}")   # o Revisor ainda não olhou esta versão
+        if not has("sound_fetch"):
+            todo.append("sound:fetch")
+        elif not has("sound_design"):
+            todo.append("sound:design")
         script = repo.load(s, sid, "script")
         if not has("casting"):
             todo.append("agent:casting")
@@ -242,17 +246,23 @@ def revise(story_id, feedback: str) -> str:
 
 
 def redo(story_id, owner: str) -> None:
-    """Refaz um asset (ex.: 'shot:7', 'line:2.1', 'ref:Bia') e, depois, a edição e o render."""
+    """Refaz um asset (ex.: 'shot:7', 'line:2.1', 'ref:Bia') ou a 'sound' (sonoplastia), e depois a
+    edição e o render."""
     with session() as s:
         story = repo.lock_story(s, story_id)
         if story.stage not in ("production", "editing", "rendering", "done"):
             raise ValueError("Só dá para refazer assets depois do storyboard.")
-        if owner.startswith("ref:"):      # personagem novo → refaz os shots em que ele aparece
+        if owner == "sound":
+            repo.invalidate_artifact(s, story_id, "sound_fetch")
+            repo.invalidate_artifact(s, story_id, "sound_design")
+        elif owner == "timeline":
+            pass     # só refaz a edição e o render (ex.: depois de mudar o código da mixagem)
+        elif owner.startswith("ref:"):      # personagem novo → refaz os shots em que ele aparece
             board = repo.load(s, story_id, "storyboard")
             for shot in board.shots:
                 if owner[4:] in shot.characters:
                     repo.invalidate_asset(s, story_id, f"shot:{shot.number}")
-        if not repo.invalidate_asset(s, story_id, owner):
+        if owner not in ("sound", "timeline") and not repo.invalidate_asset(s, story_id, owner):
             raise ValueError(f"Não existe asset atual '{owner}'.")
         repo.invalidate_artifact(s, story_id, "timeline")
         repo.invalidate_asset(s, story_id, "video")

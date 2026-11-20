@@ -5,6 +5,7 @@ Chaves:
     image:ref:<Personagem>  image:shot:<n>           Nano Banana (ou placeholder)
     audio:line:<id>                                  Gemini TTS
     review:shot:<n>                                  Revisor (QA multimodal)
+    sound:fetch  sound:design                        biblioteca de sons (Freesound) e Sonoplasta
     edit:timeline                                    timeline (determinístico: o áudio dita o tempo)
     render:video                                     ffmpeg
 """
@@ -13,18 +14,21 @@ import asyncio
 import json
 import time
 
-from studio import costs, storage
+from studio import costs, sounds, storage
 from studio.agents import art_director, casting, screenwriter, showrunner, storyboarder
 from studio.agents import reviewer
 from studio.agents.deps import StudioDeps
+from studio.agents import sound_designer
 from studio.agents.reviewer import ReviewDeps
+from studio.agents.sound_designer import SoundDeps
+from studio.schemas.sound import SoundDesign, SoundFetch
 from studio.config import settings
 from studio.db import session
 from studio.db.models import AgentRun
 from studio.pipeline import repo
 from studio.providers import image as image_provider
 from studio.providers import tts
-from studio.render.ffmpeg import make_music, make_whoosh, probe_duration, render
+from studio.render.ffmpeg import fit_music, make_music, make_whoosh, probe_duration, render
 from studio.schemas import Script, Storyboard, StyleBible
 from studio.schemas.timeline import AudioItem, Subtitle, Timeline, TimelineClip
 
@@ -51,6 +55,8 @@ def execute(story_id, key: str) -> dict:
             return make_reference(story_id, name) if owner_kind == "ref" else make_shot(story_id, int(name))
         case "audio":
             return make_line_audio(story_id, rest.partition(":")[2])
+        case "sound":
+            return fetch_sounds(story_id) if rest == "fetch" else design_sound(story_id)
         case "review":
             return review_shot(story_id, int(rest.partition(":")[2]))
         case "edit":
@@ -292,9 +298,33 @@ def build_timeline(story_id) -> dict:
             t += durations[lid] + GAP
         if clip.transition_in != "cut":
             tl.audio.append(AudioItem(path=str(whoosh), start_s=round(max(start - 0.2, 0), 3),
-                                      kind="sfx", volume=0.4))
-    music = make_music(work_dir / "music.wav", tl.total_duration())
-    tl.audio.append(AudioItem(path=str(music), start_s=0, kind="music", volume=0.5))
+                                      kind="sfx", volume=0.3))
+
+    # Sonoplastia: efeitos e trilha da biblioteca (ou trilha placeholder se não houver)
+    design = repo.load_raw(story_id, "sound_design")
+    used = sounds.by_ids([c["sound_id"] for c in design["cues"]] + [design.get("music_id")]) if design else {}
+    clip_at = {c.shot_number: (c, st) for c, st in zip(tl.clips, tl.clip_starts())}
+    for cue in design["cues"] if design else []:
+        sound, (clip, start) = used.get(cue["sound_id"]), clip_at.get(cue["shot_number"], (None, 0))
+        if not sound or not clip:
+            continue
+        begin = start + max(Timeline.overlap(clip), 0.1)
+        offset = {"start": 0, "middle": (clip.duration_s - sound.duration_s) / 2,
+                  "end": clip.duration_s - sound.duration_s - 0.15}[cue["at"]]
+        at = round(max(begin + offset, start, 0), 3)
+        shot_end = start + clip.duration_s + 0.3     # pode vazar 0,3 s no shot seguinte
+        tl.audio.append(AudioItem(path=str(sounds.absolute(sound)), kind="sfx", volume=cue["volume"],
+                                  start_s=at, max_s=round(max(shot_end - at, 0.4), 3)
+                                  if sound.duration_s > shot_end - at else None))
+    total = tl.total_duration()
+    if design and (track := used.get(design.get("music_id"))):
+        music = fit_music(sounds.absolute(track), work_dir / "music.wav", total)
+        tl.audio.append(AudioItem(path=str(music), start_s=0, kind="music", volume=design["music_volume"]))
+    else:
+        music = make_music(work_dir / "music.wav", total)
+        tl.audio.append(AudioItem(path=str(music), start_s=0, kind="music", volume=0.5))
+    tl.credits = [f"\"{snd.name}\" de {snd.author} ({snd.license}) {snd.url}"
+                  for snd in used.values() if snd.needs_credit]
 
     with session() as s:
         art = repo.save_artifact(s, story_id, "timeline", tl)
@@ -310,9 +340,59 @@ def render_video(story_id) -> dict:
     rel = storage.asset_relpath(story_id, name, version, "mp4")
     output = storage.absolute(rel)
     render(ctx.timeline, storage.story_dir(story_id) / "render", output, log=lambda *a: None)
+    if ctx.timeline.credits:     # sons CC BY exigem crédito: copie para a legenda do post
+        output.with_suffix(".creditos.txt").write_text("Sons:\n" + "\n".join(ctx.timeline.credits) + "\n")
     duration = probe_duration(output)
     with session() as s:
         repo.save_asset(s, story_id, "video", "video", version, rel,
                         {"duration_s": duration, "format": ctx.briefing.format})
     return {"owner": "video", "version": version, "path": rel, "duration_s": round(duration, 1)}
 
+
+
+# ------------------------------------------------------------------ sonoplastia
+
+def _sound_deps(story_id) -> SoundDeps:
+    with session() as s:
+        ctx = repo.context(s, story_id)
+    return SoundDeps(storyboard=ctx.storyboard, script=ctx.script, concept=ctx.concept,
+                     library=sounds.catalog(limit=400))
+
+
+def fetch_sounds(story_id) -> dict:
+    """Abastece a biblioteca pelo Freesound (CC0) com os sons que o storyboard pede."""
+    if not sounds.freesound_enabled():
+        with session() as s:
+            repo.save_artifact(s, story_id, "sound_fetch", SoundFetch(skipped=True))
+        return {"skipped": True}
+    deps = _sound_deps(story_id)
+    started = time.perf_counter()
+    result = asyncio.run(sound_designer.search_queries(deps))
+    record_run(story_id, "sound_queries", result, started)
+    queries = list(dict.fromkeys(q.query.lower() for q in result.output.sfx))
+    imported, errors = [], []
+    for query, kind, limit in [*((q, "sfx", 2) for q in queries), (result.output.music, "music", 3)]:
+        try:
+            imported += [snd.id for snd in sounds.freesound_fetch(query, kind, limit)]
+        except Exception as e:     # um som que falha não pode travar a história
+            errors.append(f"{query}: {e}"[:200])
+    with session() as s:
+        repo.save_artifact(s, story_id, "sound_fetch", SoundFetch(
+            queries=queries + [result.output.music], imported=imported, errors=errors))
+    return {"queries": len(queries) + 1, "imported": len(imported), "errors": len(errors)}
+
+
+def design_sound(story_id) -> dict:
+    deps = _sound_deps(story_id)
+    if not deps.library:
+        design = SoundDesign(cues=[], notes="Biblioteca de sons vazia: só a trilha placeholder.")
+    else:
+        started = time.perf_counter()
+        result = asyncio.run(sound_designer.run(deps))
+        record_run(story_id, "sound_designer", result, started)
+        design = result.output
+    with session() as s:
+        art = repo.save_artifact(s, story_id, "sound_design", design)
+        version = art.version
+    return {"artifact": "sound_design", "version": version, "cues": len(design.cues),
+            "music": design.music_id}

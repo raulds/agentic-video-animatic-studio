@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     }
     usd_brl: float = 5.40   # câmbio usado para mostrar o custo em reais (ajuste no .env)
 
+    # Sons: chave gratuita em https://freesound.org/apiv2/apply (opcional; sem ela, só a biblioteca local)
+    freesound_api_key: str = ""
+    freesound_licenses: list[str] = ["Creative Commons 0"]   # só CC0: sem exigência de crédito
+
     # Observabilidade: crie um projeto em logfire.pydantic.dev e coloque o token no .env
     logfire_token: str = ""
 
@@ -43,6 +47,7 @@ class Settings(BaseSettings):
     max_auto_revisions: int = 2   # revisões automáticas do roteiro por duração
 
     data_dir: Path = ROOT / "data"
+    library_dir: Path = ROOT / "library"     # biblioteca de sons (fora do git)
     clients_dir: Path = ROOT / "clients"
     prompts_dir: Path = ROOT / "studio" / "prompts"
 

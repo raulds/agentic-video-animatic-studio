@@ -146,7 +146,7 @@ def status(story: str):
 
 
 @app.command()
-def show(story: str, what: str = typer.Argument(help="concept | script | audio | art | storyboard | casting | video")):
+def show(story: str, what: str = typer.Argument(help="concept | script | audio | art | storyboard | casting | sound | video")):
     """Mostra um artefato da história."""
     sid = _story_id(story)
     with session() as s:
@@ -179,6 +179,20 @@ def show(story: str, what: str = typer.Argument(help="concept | script | audio |
             for ln in ctx.script.all_lines() if ctx.script else []:
                 if a := assets.get(f"line:{ln.id}"):
                     typer.echo(f"{ln.id} {ln.speaker} ({a.meta['duration_s']:.1f}s): {storage.absolute(a.path)}")
+        case "sound":
+            from studio import sounds
+            raw = repo.load_raw(sid, "sound_design")
+            if not raw:
+                raise typer.BadParameter("A sonoplastia ainda não foi feita")
+            used = sounds.by_ids([c["sound_id"] for c in raw["cues"]] + [raw.get("music_id")])
+            track = used.get(raw.get("music_id"))
+            typer.echo(f"Trilha: {track.name + ' (' + track.license + ')' if track else 'placeholder'}")
+            for c in raw["cues"]:
+                snd = used.get(c["sound_id"])
+                typer.echo(f"  shot {c['shot_number']:>2} [{c['at']}, vol {c['volume']}] "
+                           f"{c['request']} → {snd.name if snd else '?'}")
+            if raw.get("notes"):
+                typer.echo(f"Notas: {raw['notes']}")
         case "video" if "video" in assets:
             typer.echo(storage.absolute(assets["video"].path))
         case _:
@@ -208,7 +222,7 @@ def revise(story: str, feedback: str):
 
 
 @app.command()
-def redo(story: str, owner: str = typer.Argument(help="shot:7 | line:2.1 | ref:Bia")):
+def redo(story: str, owner: str = typer.Argument(help="shot:7 | line:2.1 | ref:Bia | sound | timeline")):
     """Refaz uma imagem, fala ou ficha de personagem; depois refaz a edição e o render."""
     try:
         orchestrator.redo(_story_id(story), owner)
@@ -234,6 +248,55 @@ def watch(story: str = typer.Argument(None, help="Id da história (vazio = todas
             typer.echo(f"{e.ts:%H:%M:%S}  {e.story_id[:8]}  {e.type:<32} {e.entity_id:<14} {extra[:100]}")
     except KeyboardInterrupt:
         pass
+
+
+# ------------------------------------------------------------------ biblioteca de sons
+
+sounds_app = typer.Typer(help="Biblioteca de sons (efeitos e trilhas).", no_args_is_help=True)
+app.add_typer(sounds_app, name="sounds")
+
+
+@sounds_app.command("list")
+def sounds_list(kind: str = typer.Option(None, help="sfx ou music"), query: str = typer.Option("", "--query", "-q")):
+    """Lista a biblioteca."""
+    from studio import sounds
+    items = sounds.catalog(kind, query)
+    for snd in items:
+        typer.echo(f"{snd.id:>4}  {snd.kind:<5} {snd.duration_s:>6.1f}s  {snd.license:<8} {snd.name[:50]:<50} "
+                   f"{', '.join(snd.tags[:5])}")
+    typer.echo(f"{len(items)} sons")
+
+
+@sounds_app.command("add")
+def sounds_add(
+    file: Annotated[str, typer.Argument(help="Arquivo de áudio (mp3, wav, ...)")],
+    kind: str = typer.Option(..., help="sfx ou music"),
+    name: str = typer.Option(None, help="Nome (padrão: nome do arquivo)"),
+    description: str = typer.Option("", help="O que é o som / clima da trilha"),
+    tags: str = typer.Option("", help="Tags separadas por vírgula"),
+    license: str = typer.Option("", help="Ex.: CC0, Pixabay, CC BY"),
+    author: str = typer.Option(""),
+    url: str = typer.Option(""),
+):
+    """Importa um som que você baixou (ex.: uma trilha da Pixabay Music)."""
+    from pathlib import Path
+
+    from studio import sounds
+    path = Path(file)
+    snd = sounds.import_file(path, kind, name or path.stem, description,
+                             [t.strip() for t in tags.split(",") if t.strip()], license, author, url)
+    typer.echo(f"Importado #{snd.id}: {snd.name} ({snd.duration_s:.1f}s)")
+
+
+@sounds_app.command("fetch")
+def sounds_fetch(query: str, kind: str = typer.Option("sfx", help="sfx ou music"), limit: int = 3):
+    """Busca no Freesound (só CC0) e importa (precisa de FREESOUND_API_KEY)."""
+    from studio import sounds
+    try:
+        for snd in sounds.freesound_fetch(query, kind, limit):
+            typer.echo(f"#{snd.id} {snd.name} ({snd.duration_s:.1f}s, {snd.license}, por {snd.author})")
+    except sounds.SoundLibraryError as e:
+        raise typer.BadParameter(str(e)) from e
 
 
 # ------------------------------------------------------------------ processos

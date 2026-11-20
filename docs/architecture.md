@@ -3,13 +3,13 @@
 > Estúdio agêntico para criar histórias em vídeo (formato **animatic**) para Instagram e YouTube.
 > Primeiro cliente: **Revisio**. O estúdio é genérico: cada cliente traz o seu perfil de marca.
 
-Status: **Fases 0 a 4 implementadas**: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams, orquestrador, Revisor com loop de correção, custo e orçamento por história, e Logfire. Falta a Fase 5 (UI) e o áudio de verdade (trilha e SFX). Ver [README](../README.md).
+Status: **Fases 0 a 4 implementadas**: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams, orquestrador, Revisor com loop de correção, custo e orçamento por história, e Logfire. Também já tem biblioteca de sons (Freesound CC0 e importação manual) com o agente Sonoplasta. Falta a Fase 5 (UI). Ver [README](../README.md).
 
 Notas da implementação (novembro de 2026):
 - Texto: `gemini-4-hydrogen` com `FallbackModel` para `gemini-3.8-flash`. O `gemini-2.5-pro` não está disponível para chaves novas.
 - Voz: `gemini-3.8-flash-tts` via **Interactions API** (`client.interactions.create`). A emoção vai em `speech_metadata.style`, separada do texto, e o texto aceita tags como `<sigh>` e `<laugh>`. Ritmo medido: ~2,0 palavras/s em PT-BR.
 - Imagem: o plano gratuito tem cota **0** para modelos de imagem, então é preciso faturamento ativo. Sem ele, a Fase 1 roda com `--images placeholder`.
-- Música e SFX ainda são placeholders sintetizados pelo ffmpeg (sem Lyria/biblioteca de SFX).
+- Sons: a chave não tem modelos de música/áudio (nem Lyria). Os efeitos vêm do Freesound (só CC0, prévias HQ em MP3, buscadas em inglês) e as trilhas de importação manual (ex.: Pixabay Music). Tudo fica numa biblioteca local (`library/` + tabela `sound`), normalizada com loudnorm e compartilhada entre histórias. O Sonoplasta só escolhe sons que existem na biblioteca.
 - Diferenças em relação ao desenho abaixo (simplificações deliberadas):
   - Shots, falas e personagens vivem dentro dos artefatos JSONB (`script`, `storyboard`, `style_bible`), sem tabelas `scene`/`shot`/`line`/`character`. Os assets se ligam a eles por uma chave (`shot:7`, `line:2.1`, `ref:Bia`).
   - Uma tabela `job` (com índice único parcial para jobs ativos) dá a idempotência do orquestrador.
@@ -415,7 +415,7 @@ A infra distribuída fica de propósito para a fase 3: o que mais exige iteraç�
 
 ## 16. Decisões em aberto
 
-- [ ] Fonte de SFX: biblioteca própria, banco gratuito (licença!) ou outro provedor de IA.
+- [x] Fonte de SFX: Freesound (CC0) + trilhas manuais (Pixabay Music), numa biblioteca local.
 - [ ] Idioma e sotaque das vozes; o Gemini TTS atende bem o PT-BR para todos os personagens?
 - [ ] Usar o Veo para shots pontuais com movimento real, ou manter animatic puro?
 - [ ] Publicação automática no Instagram/YouTube, ou só exportar o arquivo?

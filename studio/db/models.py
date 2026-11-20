@@ -129,3 +129,30 @@ class EventLog(Base):
     entity_id: Mapped[str] = mapped_column(String(80), default="")
     payload: Mapped[dict] = mapped_column(JsonB, default=dict)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Sound(Base):
+    """Biblioteca de sons (SFX e trilhas), compartilhada entre todas as histórias."""
+
+    __tablename__ = "sound"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(10), index=True)     # sfx | music
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JsonB, default=list)
+    duration_s: Mapped[float] = mapped_column(Float)
+    path: Mapped[str] = mapped_column(Text)                        # relativo a settings.library_dir
+    source: Mapped[str] = mapped_column(String(40), default="manual")   # manual | freesound | synth
+    source_id: Mapped[str] = mapped_column(String(80), default="")
+    url: Mapped[str] = mapped_column(Text, default="")
+    license: Mapped[str] = mapped_column(String(120), default="")
+    author: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = _created()
+
+    __table_args__ = (Index("uq_sound_source", "source", "source_id", unique=True,
+                            postgresql_where=text("source_id <> ''")),)
+
+    @property
+    def needs_credit(self) -> bool:
+        """CC0 e licenças tipo Pixabay não exigem crédito; CC BY exige."""
+        return "attribution" in self.license.lower() or self.license.upper().startswith("CC BY")

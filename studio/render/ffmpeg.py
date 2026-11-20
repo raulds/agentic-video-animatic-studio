@@ -55,6 +55,14 @@ def make_music(path: Path, duration: float) -> Path:
     return path
 
 
+def fit_music(src: Path, dest: Path, duration: float) -> Path:
+    """Trilha da biblioteca no tamanho do vídeo: repete se for curta, corta se for longa, com fades."""
+    run(["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(src), "-t", f"{duration:.2f}",
+         "-af", f"afade=t=in:d=1,afade=t=out:st={max(duration - 2.5, 0):.2f}:d=2.5",
+         "-ar", "48000", "-ac", "2", str(dest)])
+    return dest
+
+
 def make_whoosh(path: Path) -> Path:
     """SFX placeholder de transição: ruído filtrado com fade."""
     run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:a=0.6:r=48000",
@@ -175,7 +183,9 @@ def render(tl: Timeline, work: Path, output: Path, log=print) -> Path:
     groups: dict[str, list[str]] = {"voice": [], "sfx": [], "music": []}
     for j, item in enumerate(tl.audio):
         delay = int(item.start_s * 1000)
-        graph.append(f"[{n_clips + j}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+        trim = (f"atrim=0:{item.max_s:.3f},afade=t=out:st={max(item.max_s - 0.3, 0):.3f}:d=0.3,"
+                if item.max_s else "")
+        graph.append(f"[{n_clips + j}:a]aformat=sample_rates=48000:channel_layouts=stereo,{trim}"
                      f"volume={item.volume},adelay={delay}:all=1[a{j}]")
         groups[item.kind].append(f"[a{j}]")
 

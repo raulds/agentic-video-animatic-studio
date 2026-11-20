@@ -65,6 +65,23 @@ Nada é sobrescrito: cada artefato e cada asset ganha uma nova versão no Postgr
 | Storyboarder | `studio/agents/storyboarder.py` | `Storyboard` |
 | Escalação de vozes | `studio/agents/casting.py` | `Casting` |
 | Revisor (QA, multimodal) | `studio/agents/reviewer.py` | `ShotReview` |
+| Sonoplasta | `studio/agents/sound_designer.py` | `SoundDesign` |
+
+## Sons (efeitos e trilha)
+
+A biblioteca de sons fica em `library/` (fora do git) e no Postgres, e é reaproveitada por todas as histórias. Na produção, o **Sonoplasta** escolhe, só entre os sons da biblioteca, os efeitos de cada shot e a trilha. A trilha repete ou é cortada no tamanho do vídeo e abaixa sozinha quando alguém fala. Sem nenhuma trilha na biblioteca, o vídeo usa a trilha placeholder.
+
+| Comando | O que faz |
+|---|---|
+| `studio sounds list [--kind sfx\|music] [-q busca]` | Lista a biblioteca |
+| `studio sounds add arquivo.mp3 --kind music --description "lo-fi calmo" --license Pixabay` | Importa um som que você baixou |
+| `studio sounds fetch "door creak"` | Busca no Freesound (só CC0) e importa |
+| `studio show <id> sound` | Mostra o que o Sonoplasta escolheu |
+| `studio redo <id> sound` | Refaz a sonoplastia, a edição e o render |
+
+- **Freesound (efeitos, automático):** crie uma conta grátis em freesound.org, gere uma chave em https://freesound.org/apiv2/apply e coloque `FREESOUND_API_KEY=...` no `.env`. A cada história, o estúdio busca em inglês os sons que o storyboard pede e importa só os de licença **CC0** (domínio público, sem exigência de crédito).
+- **Trilhas (manual):** baixe faixas da [Pixabay Music](https://pixabay.com/music/), cuja licença permite uso comercial sem crédito, e importe com `studio sounds add`. Uma boa descrição do clima ("lo-fi calmo", "piano divertido") ajuda o Sonoplasta a escolher.
+- Todo som importado é normalizado (volume e formato) para soar igual na mixagem. Se algum som exigir crédito (CC BY), o render grava `<vídeo>.creditos.txt` para você colar na legenda do post.
 
 ## Qualidade e custo
 
