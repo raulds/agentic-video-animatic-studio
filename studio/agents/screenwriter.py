@@ -21,7 +21,12 @@ screenwriter = Agent(
 
 @screenwriter.instructions
 def client_and_briefing(ctx: RunContext[StudioDeps]) -> str:
-    return f"{ctx.deps.client.as_prompt()}\n\n{ctx.deps.briefing_prompt()}"
+    return "\n\n".join(filter(None, [
+        ctx.deps.client.as_prompt(),
+        ctx.deps.briefing_prompt(),
+        ctx.deps.concept.as_prompt() if ctx.deps.concept else "",
+        ctx.deps.revision_prompt(),
+    ]))
 
 
 @screenwriter.output_validator
@@ -49,7 +54,7 @@ def validate_script(ctx: RunContext[StudioDeps], script: Script) -> Script:
     return script
 
 
-async def write_script(deps: StudioDeps):
+async def run(deps: StudioDeps):
     return await screenwriter.run(
-        "Escreva o roteiro a partir do briefing.", deps=deps, model=creative_model()
+        "Escreva o roteiro a partir do conceito e do briefing.", deps=deps, model=creative_model()
     )

@@ -15,7 +15,15 @@ class Settings(BaseSettings):
     creative_fallbacks: list[str] = ["gemini-3.8-flash", "gemini-3.5-flash"]
     fast_model: str = "gemini-3.8-flash"     # tarefas simples (velocidade/custo)
     image_model: str = "gemini-2.5-flash-image"
-    tts_model: str = "gemini-2.5-flash-preview-tts"
+    tts_model: str = "gemini-3.8-flash-tts"
+
+    # Infra (ver compose.yaml)
+    database_url: str = "postgresql+psycopg://studio:studio@localhost:5432/studio"
+    redis_url: str = "redis://localhost:6379/0"
+    events_stream: str = "studio.events"
+
+    # Limites
+    max_job_attempts: int = 3     # tentativas por job (Dramatiq) antes de marcar a história como FAILED
 
     data_dir: Path = ROOT / "data"
     clients_dir: Path = ROOT / "clients"

@@ -32,7 +32,7 @@ class ShotSpec(BaseModel):
 
 class Storyboard(BaseModel):
     style_guide: str = Field(
-        description="Estilo visual único aplicado a TODAS as imagens: técnica, traço, paleta, luz"
+        "", description="Deixe vazio: o estilo vem da bíblia de estilo do Diretor de Arte"
     )
     music_mood: str = Field(description="Clima da trilha sonora, ex.: 'lo-fi leve que cresce no final'")
     shots: list[ShotSpec]

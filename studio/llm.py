@@ -1,5 +1,3 @@
-from functools import cache
-
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
@@ -7,8 +5,9 @@ from pydantic_ai.providers.google import GoogleProvider
 from studio.config import settings
 
 
-@cache
 def _provider() -> GoogleProvider:
+    # Sem cache: cada task roda o agente no seu próprio event loop (asyncio.run), e um cliente
+    # HTTP assíncrono não pode ser reaproveitado entre loops.
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY não definida no .env")
     return GoogleProvider(api_key=settings.gemini_api_key)

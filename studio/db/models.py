@@ -1,0 +1,129 @@
+"""Modelo de dados. O Postgres é a fonte da verdade do estúdio.
+
+- Artefatos (concept, script, style_bible, storyboard, casting, timeline) ficam em JSONB e são
+  versionados: uma nova versão nunca apaga a anterior, só troca o `is_current`.
+- Assets (imagens, áudios, vídeo) guardam só metadados e o caminho do arquivo no storage.
+- Jobs são as unidades de trabalho enfileiradas no Dramatiq. O índice parcial único garante que
+  a mesma tarefa nunca fica ativa duas vezes (orquestrador idempotente).
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text,
+                        func, text)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+JsonB = JSON().with_variant(JSONB(), "postgresql")
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _uuid() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _created() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Client(Base):
+    __tablename__ = "client"
+    id: Mapped[uuid.UUID] = _uuid()
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    profile: Mapped[dict] = mapped_column(JsonB)          # ClientProfile serializado
+    created_at: Mapped[datetime] = _created()
+
+
+class Story(Base):
+    __tablename__ = "story"
+    id: Mapped[uuid.UUID] = _uuid()
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("client.id"))
+    title: Mapped[str] = mapped_column(String(200), default="")
+    briefing: Mapped[dict] = mapped_column(JsonB)         # Briefing serializado
+    options: Mapped[dict] = mapped_column(JsonB, default=dict)   # ex.: {"images": "placeholder"}
+    stage: Mapped[str] = mapped_column(String(40), default="concept")
+    status: Mapped[str] = mapped_column(String(40), default="running")  # running | awaiting_approval | failed | done
+    status_reason: Mapped[str] = mapped_column(Text, default="")
+    pending_feedback: Mapped[str] = mapped_column(Text, default="")     # feedback humano ainda não usado
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
+
+
+class Artifact(Base):
+    __tablename__ = "artifact"
+    id: Mapped[uuid.UUID] = _uuid()
+    story_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("story.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(40))         # concept | script | style_bible | storyboard | casting | timeline
+    version: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JsonB)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True)
+    feedback: Mapped[str] = mapped_column(Text, default="")   # feedback que gerou esta versão
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+
+    __table_args__ = (Index("ix_artifact_story_kind", "story_id", "kind"),)
+
+
+class Asset(Base):
+    __tablename__ = "asset"
+    id: Mapped[uuid.UUID] = _uuid()
+    story_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("story.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))         # image | audio | video
+    owner: Mapped[str] = mapped_column(String(80))        # ex.: "ref:Bia", "shot:7", "line:2.1", "video"
+    version: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(Text)               # relativo a settings.data_dir
+    meta: Mapped[dict] = mapped_column(JsonB, default=dict)   # duração, dimensões, prompt, modelo
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = _created()
+
+    __table_args__ = (Index("ix_asset_story_owner", "story_id", "owner"),)
+
+
+class Job(Base):
+    __tablename__ = "job"
+    id: Mapped[uuid.UUID] = _uuid()
+    story_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("story.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(120))         # ex.: "agent:script", "image:shot:7"
+    actor: Mapped[str] = mapped_column(String(60))
+    status: Mapped[str] = mapped_column(String(20), default="queued")   # queued | running | done | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _created()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        # No máximo um job ativo por chave: o orquestrador pode rodar quantas vezes quiser.
+        Index("uq_job_active", "story_id", "key", unique=True,
+              postgresql_where=text("status IN ('queued', 'running')")),
+    )
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_run"
+    id: Mapped[uuid.UUID] = _uuid()
+    story_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("story.id", ondelete="CASCADE"), index=True)
+    agent: Mapped[str] = mapped_column(String(60))
+    model: Mapped[str] = mapped_column(String(80), default="")
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _created()
+
+
+class EventLog(Base):
+    __tablename__ = "event_log"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)    # id do evento (dedup)
+    type: Mapped[str] = mapped_column(String(80), index=True)
+    story_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    entity_id: Mapped[str] = mapped_column(String(80), default="")
+    payload: Mapped[dict] = mapped_column(JsonB, default=dict)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))

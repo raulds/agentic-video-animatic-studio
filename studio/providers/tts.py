@@ -39,7 +39,7 @@ def _client() -> genai.Client:
             if not settings.gemini_api_key:
                 raise RuntimeError("GEMINI_API_KEY não definida no .env")
             _instance = genai.Client(api_key=settings.gemini_api_key,
-                                     http_options={"api_version": "v1beta"})
+                                     http_options={"api_version": "v1beta", "timeout": 120_000})
         return _instance
 
 

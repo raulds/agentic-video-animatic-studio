@@ -1,25 +1,12 @@
 """Agente de Escalação: escolhe uma voz do catálogo do Gemini TTS para cada personagem e o narrador."""
 
-from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 from studio.agents.deps import StudioDeps
 from studio.llm import creative_model
 from studio.providers.tts import VOICES
+from studio.schemas import Casting
 from studio.schemas.story import NARRATOR
-
-
-class VoiceAssignment(BaseModel):
-    speaker: str
-    voice: str
-    reason: str = Field(description="Por que essa voz combina, em uma frase")
-
-
-class Casting(BaseModel):
-    assignments: list[VoiceAssignment]
-
-    def voice_for(self, speaker: str) -> str:
-        return next(a.voice for a in self.assignments if a.speaker == speaker)
 
 
 _catalog = "\n".join(f"- {name}: {gender}, {trait}" for name, (gender, trait) in VOICES.items())
@@ -44,7 +31,7 @@ def characters(ctx: RunContext[StudioDeps]) -> str:
     lines = [f"- {c.name} ({c.role}): voz {c.voice_description}" for c in script.characters]
     if any(line.speaker == NARRATOR for line in script.all_lines()):
         lines.append(f"- {NARRATOR}: narrador da história; tom: {ctx.deps.client.tone}")
-    return "## Personagens\n" + "\n".join(lines)
+    return "## Personagens\n" + "\n".join(lines) + "\n\n" + ctx.deps.revision_prompt()
 
 
 @casting_agent.output_validator
@@ -64,5 +51,5 @@ def validate(ctx: RunContext[StudioDeps], casting: Casting) -> Casting:
     return casting
 
 
-async def cast_voices(deps: StudioDeps):
+async def run(deps: StudioDeps):
     return await casting_agent.run("Escale as vozes.", deps=deps, model=creative_model())

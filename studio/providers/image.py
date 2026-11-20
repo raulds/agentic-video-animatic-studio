@@ -25,7 +25,7 @@ def _client() -> genai.Client:
     global _instance
     with _lock:   # ver providers/tts.py: evita clientes duplicados entre threads
         if _instance is None:
-            _instance = genai.Client(api_key=settings.gemini_api_key)
+            _instance = genai.Client(api_key=settings.gemini_api_key, http_options={"timeout": 180_000})
         return _instance
 
 

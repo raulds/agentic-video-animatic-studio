@@ -1,0 +1,196 @@
+"""Orquestrador: máquina de estados da história.
+
+`advance(story_id)` é reativo e idempotente: lê o estado no Postgres, descobre o que falta na
+etapa atual e enfileira só o que ainda não tem job ativo. Rodar duas vezes não duplica trabalho.
+Ele é chamado a cada evento do stream e numa varredura periódica (rede de segurança).
+"""
+
+import logging
+import uuid
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from studio import events
+from studio.config import settings
+from studio.db import session
+from studio.db.models import Job, Story
+from studio.pipeline import repo
+
+log = logging.getLogger("studio.orchestrator")
+
+STAGES = ["concept", "script", "art", "storyboard", "production", "editing", "rendering", "done"]
+CHECKPOINTS = {"script", "art", "rendering"}     # param e esperam `studio approve`
+ACTIVE = ("queued", "running")
+
+# prefixo da chave do job → actor Dramatiq (ver studio/tasks.py)
+ACTORS = {"agent": "agent_task", "image": "image_task", "audio": "audio_task",
+          "edit": "render_task", "render": "render_task"}
+
+
+def missing_work(s: Session, story: Story) -> list[str]:
+    """Chaves dos jobs que faltam para concluir a etapa atual (vazio = etapa concluída)."""
+    sid, stage = story.id, story.stage
+    has = lambda kind: repo.current_artifact(s, sid, kind) is not None  # noqa: E731
+    assets = repo.current_assets(s, sid)
+
+    if stage == "concept":
+        return [] if has("concept") else ["agent:concept"]
+    if stage == "script":
+        return [] if has("script") else ["agent:script"]
+    if stage == "storyboard":
+        return [] if has("storyboard") else ["agent:storyboard"]
+    if stage == "editing":
+        return [] if has("timeline") else ["edit:timeline"]
+    if stage == "rendering":
+        return [] if "video" in assets else ["render:video"]
+
+    style = repo.load(s, sid, "style_bible")
+    if stage == "art":
+        if style is None:
+            return ["agent:art"]
+        return [f"image:ref:{c.name}" for c in style.characters if f"ref:{c.name}" not in assets]
+
+    if stage == "production":
+        todo = [f"image:ref:{c.name}" for c in style.characters if f"ref:{c.name}" not in assets]
+        board = repo.load(s, sid, "storyboard")
+        for shot in board.shots:
+            refs_ready = all(f"ref:{n}" in assets for n in shot.characters)
+            if f"shot:{shot.number}" not in assets and refs_ready:
+                todo.append(f"image:shot:{shot.number}")
+            elif not refs_ready:
+                todo.append(f"wait:shot:{shot.number}")     # espera a referência ficar pronta
+        script = repo.load(s, sid, "script")
+        if not has("casting"):
+            todo.append("agent:casting")
+        else:
+            todo += [f"audio:line:{ln.id}" for ln in script.all_lines() if f"line:{ln.id}" not in assets]
+        return todo
+    return []
+
+
+def advance(story_id: uuid.UUID) -> list[tuple[str, str]]:
+    """Avança a história o quanto der. Retorna os jobs criados (para enfileirar depois do commit)."""
+    to_enqueue: list[tuple[str, str]] = []
+    published: list[tuple[str, dict]] = []
+    with session() as s:
+        story = repo.lock_story(s, story_id)     # SELECT ... FOR UPDATE: um advance por vez
+        while story.status == "running":
+            todo = missing_work(s, story)
+            if not todo:
+                if story.stage in CHECKPOINTS:
+                    story.status = "awaiting_approval"
+                    published.append(("story.awaiting_approval", {"stage": story.stage}))
+                    break
+                story.stage = STAGES[STAGES.index(story.stage) + 1]
+                published.append(("story.stage.changed", {"stage": story.stage}))
+                if story.stage == "done":
+                    story.status = "done"
+                continue
+            for key in todo:
+                if key.startswith("wait:"):
+                    continue
+                if s.scalar(select(Job.id).where(Job.story_id == story_id, Job.key == key,
+                                                 Job.status.in_(ACTIVE))):
+                    continue
+                error = s.scalar(select(Job.error).where(Job.story_id == story_id, Job.key == key,
+                                                         Job.status == "failed"))
+                if error is not None:    # já esgotou as tentativas: para e espera `studio retry`
+                    story.status, story.status_reason = "failed", f"{key}: {error}"[:2000]
+                    published.append(("story.failed", {"stage": story.stage, "job": key}))
+                    break
+                job = Job(story_id=story_id, key=key, actor=ACTORS[key.split(":")[0]])
+                s.add(job)
+                s.flush()
+                to_enqueue.append((job.actor, str(job.id)))
+            break
+        stage = story.stage
+
+    for type_, payload in published:
+        events.publish(type_, story_id, entity_id=stage, **payload)
+    if to_enqueue:
+        from studio import tasks   # import tardio: o broker só é configurado quando necessário
+        for actor, job_id in to_enqueue:
+            getattr(tasks, actor).send(job_id)
+    return to_enqueue
+
+
+def sweep() -> None:
+    """Varredura periódica: avança toda história em andamento (cobre eventos perdidos)."""
+    with session() as s:
+        ids = s.scalars(select(Story.id).where(Story.status == "running")).all()
+    for sid in ids:
+        try:
+            advance(sid)
+        except Exception:
+            log.exception("falha ao avançar a história %s", sid)
+
+
+# ------------------------------------------------------------------ comandos humanos
+
+def approve(story_id) -> str:
+    with session() as s:
+        story = repo.lock_story(s, story_id)
+        if story.status != "awaiting_approval":
+            raise ValueError(f"A história não está esperando aprovação (etapa {story.stage}, {story.status}).")
+        kind = {"script": "script", "art": "style_bible"}.get(story.stage)
+        if kind and (art := repo.current_artifact(s, story_id, kind)):
+            art.approved_at = _now()
+        stage = story.stage
+        story.stage, story.status = STAGES[STAGES.index(stage) + 1], "running"
+        if story.stage == "done":
+            story.status = "done"
+    events.publish("story.approved", story_id, entity_id=stage, stage=stage)
+    return stage
+
+
+def revise(story_id, feedback: str) -> str:
+    """Pede uma nova versão do artefato da etapa atual (roteiro ou arte), com o feedback."""
+    with session() as s:
+        story = repo.lock_story(s, story_id)
+        if story.status != "awaiting_approval" or story.stage not in ("script", "art"):
+            raise ValueError("Só dá para revisar com feedback quando o roteiro ou a arte esperam aprovação. "
+                             "No vídeo final, use `studio redo`.")
+        kind = "script" if story.stage == "script" else "style_bible"
+        repo.invalidate_artifact(s, story_id, kind)
+        if kind == "style_bible":     # novo visual → novas fichas de referência
+            for owner in [o for o in repo.current_assets(s, story_id) if o.startswith("ref:")]:
+                repo.invalidate_asset(s, story_id, owner)
+        story.pending_feedback, story.status = feedback, "running"
+        stage = story.stage
+    events.publish("story.revision.requested", story_id, entity_id=stage, feedback=feedback)
+    return stage
+
+
+def redo(story_id, owner: str) -> None:
+    """Refaz um asset (ex.: 'shot:7', 'line:2.1', 'ref:Bia') e, depois, a edição e o render."""
+    with session() as s:
+        story = repo.lock_story(s, story_id)
+        if story.stage not in ("production", "editing", "rendering", "done"):
+            raise ValueError("Só dá para refazer assets depois do storyboard.")
+        if owner.startswith("ref:"):      # personagem novo → refaz os shots em que ele aparece
+            board = repo.load(s, story_id, "storyboard")
+            for shot in board.shots:
+                if owner[4:] in shot.characters:
+                    repo.invalidate_asset(s, story_id, f"shot:{shot.number}")
+        if not repo.invalidate_asset(s, story_id, owner):
+            raise ValueError(f"Não existe asset atual '{owner}'.")
+        repo.invalidate_artifact(s, story_id, "timeline")
+        repo.invalidate_asset(s, story_id, "video")
+        story.stage, story.status, story.status_reason = "production", "running", ""
+    events.publish("story.redo.requested", story_id, entity_id=owner)
+
+
+def retry(story_id) -> None:
+    """Depois de uma falha: libera os jobs que falharam para tentar de novo."""
+    with session() as s:
+        story = repo.lock_story(s, story_id)
+        s.execute(update(Job).where(Job.story_id == story_id, Job.status == "failed")
+                  .values(status="abandoned"))
+        story.status, story.status_reason = "running", ""
+    events.publish("story.retry.requested", story_id)
+
+
+def _now():
+    from datetime import UTC, datetime
+    return datetime.now(UTC)

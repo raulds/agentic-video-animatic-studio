@@ -18,12 +18,14 @@ storyboarder = Agent(
 @storyboarder.instructions
 def context(ctx: RunContext[StudioDeps]) -> str:
     assert ctx.deps.script is not None, "Storyboarder precisa de um roteiro"
-    return "\n\n".join([
+    return "\n\n".join(filter(None, [
         ctx.deps.client.as_prompt(),
         ctx.deps.briefing_prompt(),
+        ctx.deps.style.as_prompt() if ctx.deps.style else "",
         "## Roteiro aprovado (JSON)",
         ctx.deps.script.model_dump_json(indent=1),
-    ])
+        ctx.deps.revision_prompt(),
+    ]))
 
 
 @storyboarder.output_validator
@@ -62,7 +64,7 @@ def validate_storyboard(ctx: RunContext[StudioDeps], board: Storyboard) -> Story
     return board
 
 
-async def make_storyboard(deps: StudioDeps):
+async def run(deps: StudioDeps):
     return await storyboarder.run(
         "Crie o storyboard do roteiro aprovado.", deps=deps, model=creative_model()
     )

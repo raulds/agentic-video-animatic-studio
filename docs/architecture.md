@@ -3,13 +3,19 @@
 > Estúdio agêntico para criar histórias em vídeo (formato **animatic**) para Instagram e YouTube.
 > Primeiro cliente: **Revisio**. O estúdio é genérico: cada cliente traz o seu perfil de marca.
 
-Status: **Fases 0 e 1 implementadas** (síncronas, sem banco nem filas). Ver [README](../README.md).
+Status: **Fases 0 a 3 implementadas**: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams e orquestrador. Falta a Fase 4 (Revisor, custo em US$, Logfire) e a 5 (UI). Ver [README](../README.md).
 
 Notas da implementação (novembro de 2026):
 - Texto: `gemini-4-hydrogen` com `FallbackModel` para `gemini-3.8-flash`. O `gemini-2.5-pro` não está disponível para chaves novas.
 - Voz: `gemini-3.8-flash-tts` via **Interactions API** (`client.interactions.create`). A emoção vai em `speech_metadata.style`, separada do texto, e o texto aceita tags como `<sigh>` e `<laugh>`. Ritmo medido: ~2,0 palavras/s em PT-BR.
 - Imagem: o plano gratuito tem cota **0** para modelos de imagem, então é preciso faturamento ativo. Sem ele, a Fase 1 roda com `--images placeholder`.
 - Música e SFX ainda são placeholders sintetizados pelo ffmpeg (sem Lyria/biblioteca de SFX).
+- Diferenças em relação ao desenho abaixo (simplificações deliberadas):
+  - Shots, falas e personagens vivem dentro dos artefatos JSONB (`script`, `storyboard`, `style_bible`), sem tabelas `scene`/`shot`/`line`/`character`. Os assets se ligam a eles por uma chave (`shot:7`, `line:2.1`, `ref:Bia`).
+  - Uma tabela `job` (com índice único parcial para jobs ativos) dá a idempotência do orquestrador.
+  - O orquestrador roda como processo próprio (`studio orchestrator`), não numa fila Dramatiq.
+  - O Editor é uma task determinística (o áudio dita o tempo), não um agente.
+  - SQLAlchemy síncrono (psycopg 3): os actors Dramatiq são síncronos e rodam os agentes com `asyncio.run`.
 
 ---
 

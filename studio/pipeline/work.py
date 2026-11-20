@@ -1,0 +1,263 @@
+"""O trabalho de cada job. Cada função recebe (story_id, chave) e grava o resultado no banco.
+
+Chaves:
+    agent:<concept|script|art|storyboard|casting>   agentes Pydantic AI
+    image:ref:<Personagem>  image:shot:<n>           Nano Banana (ou placeholder)
+    audio:line:<id>                                  Gemini TTS
+    edit:timeline                                    timeline (determinístico: o áudio dita o tempo)
+    render:video                                     ffmpeg
+"""
+
+import asyncio
+import json
+import time
+
+from studio import storage
+from studio.agents import art_director, casting, screenwriter, showrunner, storyboarder
+from studio.agents.deps import StudioDeps
+from studio.db import session
+from studio.db.models import AgentRun
+from studio.pipeline import repo
+from studio.providers import image as image_provider
+from studio.providers import tts
+from studio.render.ffmpeg import make_music, make_whoosh, probe_duration, render
+from studio.schemas import Script, Storyboard, StyleBible
+from studio.schemas.timeline import AudioItem, Subtitle, Timeline, TimelineClip
+
+SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080)}
+LEAD_IN, GAP, TAIL = 0.3, 0.25, 0.5   # segundos: antes da 1ª fala, entre falas, depois da última
+
+# agente → (módulo, artefato que produz)
+AGENTS = {
+    "concept": (showrunner, "concept"),
+    "script": (screenwriter, "script"),
+    "art": (art_director, "style_bible"),
+    "storyboard": (storyboarder, "storyboard"),
+    "casting": (casting, "casting"),
+}
+
+
+def execute(story_id, key: str) -> dict:
+    kind, _, rest = key.partition(":")
+    match kind:
+        case "agent":
+            return run_agent(story_id, rest)
+        case "image":
+            owner_kind, _, name = rest.partition(":")
+            return make_reference(story_id, name) if owner_kind == "ref" else make_shot(story_id, int(name))
+        case "audio":
+            return make_line_audio(story_id, rest.partition(":")[2])
+        case "edit":
+            return build_timeline(story_id)
+        case "render":
+            return render_video(story_id)
+    raise ValueError(f"Job desconhecido: {key}")
+
+
+# ------------------------------------------------------------------ agentes
+
+def run_agent(story_id, name: str) -> dict:
+    module, kind = AGENTS[name]
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        previous = repo.latest_artifact(s, story_id, kind)
+        feedback = ctx.story.pending_feedback if previous and not previous.is_current else ""
+        deps = StudioDeps(client=ctx.client, briefing=ctx.briefing, concept=ctx.concept,
+                          script=ctx.script, style=ctx.style,
+                          feedback=feedback or None,
+                          previous=json_dump(previous.data) if feedback else None)
+
+    started = time.perf_counter()
+    try:
+        result = asyncio.run(module.run(deps))
+    except Exception as e:
+        with session() as s:
+            s.add(AgentRun(story_id=story_id, agent=name, error=repr(e)[:2000],
+                           duration_ms=int((time.perf_counter() - started) * 1000)))
+        raise
+
+    usage = result.usage
+    with session() as s:
+        s.add(AgentRun(story_id=story_id, agent=name, model=result.response.model_name or "",
+                       input_tokens=usage.input_tokens or 0, output_tokens=usage.output_tokens or 0,
+                       requests=usage.requests or 0,
+                       duration_ms=int((time.perf_counter() - started) * 1000)))
+        art = repo.save_artifact(s, story_id, kind, result.output, feedback=feedback)
+        story = repo.lock_story(s, story_id)
+        if feedback:
+            story.pending_feedback = ""
+        if kind == "script":
+            story.title = result.output.title
+        version = art.version
+    return {"artifact": kind, "version": version}
+
+
+def json_dump(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=1)
+
+
+# ------------------------------------------------------------------ imagens
+
+def character_block(style: StyleBible, script: Script, names: list[str]) -> str:
+    looks = []
+    for name in names:
+        look = style.look(name)
+        desc = look.visual_description if look else next(
+            (c.visual_description for c in script.characters if c.name == name), "")
+        looks.append(f"- {name}: {desc}")
+    if not looks:
+        return ""
+    return ("Personagens nesta imagem. Use as imagens de referência anexadas como modelo EXATO de "
+            "rosto, cabelo, roupas, cores e acessórios:\n" + "\n".join(looks))
+
+
+def _placeholder_mode(story) -> bool:
+    return story.options.get("images") == "placeholder"
+
+
+def make_reference(story_id, name: str) -> dict:
+    owner = f"ref:{name}"
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        version = repo.next_asset_version(s, story_id, owner)
+    look = ctx.style.look(name)
+    prompt = (f"Ficha de personagem (character sheet) de {name}: {look.visual_description} "
+              "Corpo inteiro em três vistas (frente, perfil, costas) e um close do rosto, sobre fundo "
+              f"branco liso. Uma única folha.\n\nEstilo: {ctx.style.style_prompt}")
+    if _placeholder_mode(ctx.story):
+        im = image_provider.placeholder(name.upper(), look.visual_description, (1920, 1080))
+        model = "placeholder"
+    else:
+        im = image_provider.generate(prompt, [], "16:9")
+        model = image_provider.settings.image_model
+    rel = storage.asset_relpath(story_id, owner, version, "png")
+    im.save(storage.absolute(rel))
+    with session() as s:
+        repo.save_asset(s, story_id, "image", owner, version, rel,
+                        {"prompt": prompt, "model": model, "size": im.size})
+    return {"owner": owner, "version": version, "path": rel}
+
+
+def shot_prompt(shot, style: StyleBible, script: Script, fmt: str) -> str:
+    return "\n\n".join(filter(None, [
+        shot.image_prompt,
+        character_block(style, script, shot.characters),
+        f"Enquadramento: {shot.framing}, ângulo {shot.angle}. Formato {fmt}.",
+        f"Estilo (obrigatório, igual em todas as imagens): {style.style_prompt}",
+        f"Evite: {'; '.join(style.avoid)}" if style.avoid else "",
+        "Uma única imagem, sem painéis, quadrinhos ou colagem. Não escreva textos, letras, números "
+        "ou legendas na imagem.",
+    ]))
+
+
+def make_shot(story_id, number: int) -> dict:
+    owner = f"shot:{number}"
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        version = repo.next_asset_version(s, story_id, owner)
+        refs = {}
+        for c in ctx.script.characters:
+            if ref := repo.current_asset(s, story_id, f"ref:{c.name}"):
+                refs[c.name] = storage.absolute(ref.path)
+    shot = next(sh for sh in ctx.storyboard.shots if sh.number == number)
+    fmt = ctx.briefing.format
+    prompt = shot_prompt(shot, ctx.style, ctx.script, fmt)
+    if _placeholder_mode(ctx.story):
+        im = image_provider.placeholder(f"SHOT {number}", shot.image_prompt, SIZES[fmt], number)
+        model = "placeholder"
+    else:
+        im = image_provider.generate(prompt, [refs[n] for n in shot.characters if n in refs], fmt)
+        model = image_provider.settings.image_model
+    rel = storage.asset_relpath(story_id, owner, version, "png")
+    im.save(storage.absolute(rel))
+    with session() as s:
+        repo.save_asset(s, story_id, "image", owner, version, rel,
+                        {"prompt": prompt, "model": model, "size": im.size})
+    return {"owner": owner, "version": version, "path": rel}
+
+
+# ------------------------------------------------------------------ vozes
+
+def make_line_audio(story_id, line_id: str) -> dict:
+    owner = f"line:{line_id}"
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        version = repo.next_asset_version(s, story_id, owner)
+    line = next(ln for ln in ctx.script.all_lines() if ln.id == line_id)
+    voice = ctx.casting.voice_for(line.speaker)
+    style = f"{line.emotion}; português do Brasil, sotaque brasileiro natural"
+    wav = tts.synthesize(line.text, voice, style)
+    rel = storage.asset_relpath(story_id, owner, version, "wav")
+    path = storage.absolute(rel)
+    path.write_bytes(wav)
+    duration = probe_duration(path)
+    with session() as s:
+        repo.save_asset(s, story_id, "audio", owner, version, rel,
+                        {"voice": voice, "style": style, "duration_s": duration,
+                         "model": tts.settings.tts_model})
+    return {"owner": owner, "version": version, "duration_s": round(duration, 2)}
+
+
+# ------------------------------------------------------------------ edição e render
+
+def build_timeline(story_id) -> dict:
+    """O áudio dita o tempo: cada shot dura o necessário para as suas falas."""
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        assets = repo.current_assets(s, story_id)
+    script: Script = ctx.script
+    board: Storyboard = ctx.storyboard
+    width, height = SIZES[ctx.briefing.format]
+    lines = {line.id: line for line in script.all_lines()}
+    audio = {lid: storage.absolute(assets[f"line:{lid}"].path) for lid in lines}
+    durations = {lid: assets[f"line:{lid}"].meta["duration_s"] for lid in lines}
+
+    clips = []
+    for i, shot in enumerate(board.shots):
+        clip = TimelineClip(shot_number=shot.number,
+                            image_path=str(storage.absolute(assets[f"shot:{shot.number}"].path)),
+                            duration_s=shot.min_duration_s, camera=shot.camera,
+                            transition_in="cut" if i == 0 else shot.transition_in)
+        if shot.line_ids:
+            speech = sum(durations[lid] for lid in shot.line_ids) + GAP * (len(shot.line_ids) - 1)
+            clip.duration_s = max(shot.min_duration_s, max(Timeline.overlap(clip), LEAD_IN) + speech + TAIL)
+        clip.duration_s = round(clip.duration_s * 30) / 30   # quadros inteiros: offsets exatos no xfade
+        clips.append(clip)
+
+    tl = Timeline(width=width, height=height, clips=clips)
+    work_dir = storage.story_dir(story_id) / "render"
+    work_dir.mkdir(exist_ok=True)
+    whoosh = make_whoosh(work_dir / "whoosh.wav")
+    for clip, shot, start in zip(tl.clips, board.shots, tl.clip_starts()):
+        t = start + max(Timeline.overlap(clip), LEAD_IN)
+        for lid in shot.line_ids:
+            tl.audio.append(AudioItem(path=str(audio[lid]), start_s=round(t, 3), kind="voice"))
+            tl.subtitles.append(Subtitle(start_s=round(t, 3), end_s=round(t + durations[lid], 3),
+                                         speaker=lines[lid].speaker, text=lines[lid].subtitle))
+            t += durations[lid] + GAP
+        if clip.transition_in != "cut":
+            tl.audio.append(AudioItem(path=str(whoosh), start_s=round(max(start - 0.2, 0), 3),
+                                      kind="sfx", volume=0.4))
+    music = make_music(work_dir / "music.wav", tl.total_duration())
+    tl.audio.append(AudioItem(path=str(music), start_s=0, kind="music", volume=0.5))
+
+    with session() as s:
+        art = repo.save_artifact(s, story_id, "timeline", tl)
+        version = art.version
+    return {"artifact": "timeline", "version": version, "duration_s": round(tl.total_duration(), 1)}
+
+
+def render_video(story_id) -> dict:
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        version = repo.next_asset_version(s, story_id, "video")
+    name = f"video:{ctx.script.title}_{ctx.briefing.format.replace(':', 'x')}"
+    rel = storage.asset_relpath(story_id, name, version, "mp4")
+    output = storage.absolute(rel)
+    render(ctx.timeline, storage.story_dir(story_id) / "render", output, log=lambda *a: None)
+    duration = probe_duration(output)
+    with session() as s:
+        repo.save_asset(s, story_id, "video", "video", version, rel,
+                        {"duration_s": duration, "format": ctx.briefing.format})
+    return {"owner": "video", "version": version, "path": rel, "duration_s": round(duration, 1)}
+

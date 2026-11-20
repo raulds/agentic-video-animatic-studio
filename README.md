@@ -6,45 +6,64 @@ Arquitetura: [docs/architecture.md](docs/architecture.md).
 ## Preparação
 
 ```bash
-cp .env.example .env    # preencha GEMINI_API_KEY
+cp .env.example .env          # preencha GEMINI_API_KEY (imagens exigem faturamento ativo)
 uv sync
+podman-compose up -d          # Postgres + Redis (ou: docker compose up -d)
+uv run alembic upgrade head   # cria as tabelas
 ```
 
 Também precisa do `ffmpeg` (com libass) e da fonte Noto Sans.
 
-## Fase 0: ideia → roteiro → storyboard
+## Rodando
+
+Num terminal, suba os workers e o orquestrador:
 
 ```bash
-uv run python -m studio.phase0 --idea "sua ideia" --duration 40
+uv run studio up
 ```
 
-Cria `data/stories/<data>-<slug>/` com `script.md` (para ler), `script.json` e `storyboard.json`.
-Para refazer só o storyboard: `--resume data/stories/<pasta>`.
-
-## Fase 1: storyboard → vozes, imagens e vídeo
+Em outro, crie uma história e acompanhe:
 
 ```bash
-uv run python -m studio.phase1 data/stories/<pasta>                        # imagens Nano Banana
-uv run python -m studio.phase1 data/stories/<pasta> --images placeholder   # sem cota de imagem
+uv run studio new --idea "sua ideia" --duration 40
+uv run studio watch <id>      # eventos ao vivo
+uv run studio status <id>     # etapa, jobs, versões, tokens, caminho do vídeo
 ```
 
-A Fase 1 é idempotente e reaproveita tudo que já existe na pasta da história. Para refazer só uma parte:
+`<id>` aceita os 8 primeiros caracteres. Use `--images placeholder` para testar sem gastar com imagens.
 
-| Para refazer | Apague e rode de novo |
+## Pipeline
+
+```
+Conceito → Roteiro ⏸ → Arte ⏸ → Storyboard → Produção → Edição → Render ⏸ → Pronto
+```
+
+Nas etapas com ⏸ a história para e espera você:
+
+| Comando | O que faz |
 |---|---|
-| uma fala | `audio/line_<id>.wav` |
-| uma imagem | `shots/shot_XX.png` |
-| todas as imagens (ex.: placeholder → Nano Banana) | a pasta `shots/` |
-| as vozes escolhidas | `casting.json` (ou edite as vozes nele e apague `audio/`) |
+| `studio show <id> script` (ou `concept`, `art`, `storyboard`, `casting`, `video`) | Mostra o artefato |
+| `studio approve <id>` | Aprova e segue para a próxima etapa |
+| `studio revise <id> "feedback"` | Nova versão do roteiro ou da arte, com o seu feedback |
+| `studio redo <id> shot:7` | Refaz uma imagem (ou `line:2.1`, `ref:Bia`) e depois a edição e o render |
+| `studio retry <id>` | Retoma depois de uma falha |
 
-O perfil de marca do cliente fica em `clients/<cliente>.toml`.
+Nada é sobrescrito: cada artefato e cada asset ganha uma nova versão no Postgres, e os arquivos ficam em `data/stories/<id>/` com sufixo `_vN`.
 
-## Agentes
+## Como funciona
+
+- **Agentes** (Pydantic AI, `studio/agents/`) só tomam decisões criativas e devolvem artefatos validados.
+- **Orquestrador** (`studio/pipeline/orchestrator.py`): máquina de estados que lê o estado no Postgres e enfileira só o que falta. É idempotente.
+- **Workers Dramatiq** (`studio/tasks.py`): filas `agents`, `media.image`, `media.audio` e `render`, com retry para 429/5xx.
+- **Eventos** (`studio/events.py`): Redis Streams com consumer groups `orchestrator` e `event-logger` (grava em `event_log`).
 
 | Agente | Arquivo | Saída |
 |---|---|---|
+| Showrunner | `studio/agents/showrunner.py` | `StoryConcept` |
 | Roteirista | `studio/agents/screenwriter.py` | `Script` |
+| Diretor de Arte | `studio/agents/art_director.py` | `StyleBible` |
 | Storyboarder | `studio/agents/storyboarder.py` | `Storyboard` |
 | Escalação de vozes | `studio/agents/casting.py` | `Casting` |
 
-Os prompts ficam em `studio/prompts/` e os modelos em `.env`/`studio/config.py`.
+Os prompts ficam em `studio/prompts/`, os modelos em `.env`/`studio/config.py` e o perfil de cada cliente em `clients/<cliente>.toml`.
+Para processos separados (produção): `uv run studio worker` e `uv run studio orchestrator`.

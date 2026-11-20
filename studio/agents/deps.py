@@ -1,21 +1,42 @@
 from dataclasses import dataclass
 
-from studio.schemas import Briefing, ClientProfile, Script
+from studio.schemas import Briefing, ClientProfile, Script, StoryConcept, StyleBible
 
 
 @dataclass
 class StudioDeps:
-    """Contexto que todo agente recebe. Na Fase 2, ganha a sessão do banco e o id da história."""
+    """Contexto que todo agente recebe.
+
+    Os agentes não falam com o banco: a task carrega da história os artefatos aprovados
+    (blackboard) e entrega aqui. Assim o agente é testável sem infra.
+    """
 
     client: ClientProfile
     briefing: Briefing
+    concept: StoryConcept | None = None
     script: Script | None = None
+    style: StyleBible | None = None
+    # Revisão: a versão anterior do artefato (JSON) e o feedback humano sobre ela.
+    previous: str | None = None
+    feedback: str | None = None
 
     def briefing_prompt(self) -> str:
         b = self.briefing
-        return "\n".join([
+        return "\n".join(filter(None, [
             "## Briefing",
             f"Ideia: {b.idea}",
             f"Plataforma: {b.platform} | Formato: {b.format} | Duração alvo: {b.target_duration_s}s",
             f"Observações: {b.notes}" if b.notes else "",
+        ]))
+
+    def revision_prompt(self) -> str:
+        if not self.feedback:
+            return ""
+        return "\n".join([
+            "## Revisão",
+            "Você já entregou uma versão. O responsável pela história pediu mudanças. Aplique o feedback "
+            "com cuidado e mantenha tudo o que não foi criticado.",
+            f"Feedback: {self.feedback}",
+            "Versão anterior (JSON):",
+            self.previous or "(indisponível)",
         ])
