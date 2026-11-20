@@ -12,10 +12,10 @@ import typer
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from studio import events, storage
+from studio import costs, events, storage
 from studio.config import settings
 from studio.db import session
-from studio.db.models import AgentRun, Client, EventLog, Job, Story
+from studio.db.models import AgentRun, Asset, Client, EventLog, Job, Story
 from studio.pipeline import orchestrator, repo
 from studio.schemas import Briefing, ClientProfile
 
@@ -26,7 +26,7 @@ STAGE_NAMES = {"concept": "Conceito", "script": "Roteiro ⏸", "art": "Arte ⏸"
                "storyboard": "Storyboard", "production": "Produção", "editing": "Edição",
                "rendering": "Render ⏸", "done": "Pronto"}
 HINTS = {
-    "script": "Leia: studio show {id} script  →  studio approve {id}  ou  studio revise {id} \"feedback\"",
+    "script": "Leia (e ouça: studio show {id} audio): studio show {id} script  →  studio approve {id}  ou  studio revise {id} \"feedback\"",
     "art": "Veja as fichas: studio show {id} art  →  studio approve {id}  ou  studio revise {id} \"feedback\"",
     "rendering": "Assista: studio show {id} video  →  studio approve {id}  ou  studio redo {id} shot:7",
 }
@@ -61,13 +61,15 @@ def new(
     platform: str = typer.Option("instagram", help="instagram | youtube_shorts | youtube"),
     notes: str = typer.Option("", help="Observações para os agentes"),
     images: str = typer.Option("gemini", help="gemini (Nano Banana) ou placeholder (sem custo)"),
+    review: bool = typer.Option(True, help="--no-review desliga o Revisor (mais barato, sem checagem)"),
+    budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto em reais"),
 ):
     """Cria uma história. O orquestrador começa o trabalho sozinho."""
     briefing = Briefing(idea=idea, platform=platform, format=format, target_duration_s=duration, notes=notes)
     client_id = _upsert_client(client)
     with session() as s:
         story = Story(client_id=client_id, briefing=briefing.model_dump(mode="json"),
-                      options={"images": images}, stage="concept", status="running")
+                      options={"images": images, "review": review, "budget_brl": budget}, stage="concept", status="running")
         s.add(story)
         s.flush()
         sid = story.id
@@ -119,12 +121,32 @@ def status(story: str):
         tokens = s.execute(select(func.sum(AgentRun.input_tokens), func.sum(AgentRun.output_tokens),
                                   func.count()).where(AgentRun.story_id == sid)).one()
         typer.echo(f"Agentes: {tokens[2]} execuções, {tokens[0] or 0} tokens in / {tokens[1] or 0} out")
+        if measured := orchestrator.speech_duration(s, sid):
+            est = orchestrator.estimated_video_s(*measured)
+            target = st.briefing["target_duration_s"]
+            warn = "  ⚠ acima do alvo" if est > target * (1 + settings.duration_tolerance) else ""
+            typer.echo(f"Duração: falas {measured[0]:.0f}s, vídeo ~{est:.0f}s (alvo {target}s){warn}")
+        for owner, a in sorted(assets.items()):
+            review = a.meta.get("review") or {}
+            if review.get("gave_up"):
+                typer.echo(f"  ⚠ {owner}: reprovado {settings.max_shot_reviews}x pelo Revisor — "
+                           f"{'; '.join(review['issues'])[:150]}")
+        reviews = [a.meta["review"] for a in s.scalars(select(Asset).where(
+            Asset.story_id == sid, Asset.owner.like("shot:%"))) if a.meta.get("review")]
+        if reviews:
+            rejected = sum(not r["approved"] for r in reviews)
+            typer.echo(f"Revisor: {len(reviews)} imagens revisadas, {rejected} reprovadas")
+        cost = repo.story_cost(s, sid)
+        if cost:
+            parts = ", ".join(f"{k} {costs.brl(v)}" for k, v in cost.items())
+            typer.echo(f"Custo: {costs.brl(sum(cost.values()))} de {costs.reais(orchestrator.budget_brl(st))} "
+                       f"(US$ {sum(cost.values()):.2f}) — {parts}")
         if video := assets.get("video"):
             typer.echo(f"Vídeo: {storage.absolute(video.path)}")
 
 
 @app.command()
-def show(story: str, what: str = typer.Argument(help="concept | script | art | storyboard | casting | video")):
+def show(story: str, what: str = typer.Argument(help="concept | script | audio | art | storyboard | casting | video")):
     """Mostra um artefato da história."""
     sid = _story_id(story)
     with session() as s:
@@ -146,10 +168,17 @@ def show(story: str, what: str = typer.Argument(help="concept | script | art | s
                 typer.echo(f"{sh.number:>2}. [{sh.framing}, {sh.camera.type}, {sh.transition_in}] "
                            f"falas {sh.line_ids}: {sh.image_prompt[:110]}")
                 if img:
-                    typer.echo(f"    {storage.absolute(img.path)}")
+                    review = img.meta.get("review") or {}
+                    verdict = ("" if not review else " ✓ aprovado" if review["approved"]
+                               else f" ⚠ {'; '.join(review['issues'])[:100]}")
+                    typer.echo(f"    v{img.version}{verdict}  {storage.absolute(img.path)}")
         case "casting" if ctx.casting:
             for a in ctx.casting.assignments:
                 typer.echo(f"{a.speaker}: {a.voice} ({a.reason})")
+        case "audio":
+            for ln in ctx.script.all_lines() if ctx.script else []:
+                if a := assets.get(f"line:{ln.id}"):
+                    typer.echo(f"{ln.id} {ln.speaker} ({a.meta['duration_s']:.1f}s): {storage.absolute(a.path)}")
         case "video" if "video" in assets:
             typer.echo(storage.absolute(assets["video"].path))
         case _:
@@ -189,9 +218,9 @@ def redo(story: str, owner: str = typer.Argument(help="shot:7 | line:2.1 | ref:B
 
 
 @app.command()
-def retry(story: str):
-    """Tenta de novo depois de uma falha."""
-    orchestrator.retry(_story_id(story))
+def retry(story: str, budget: float = typer.Option(None, help="Novo teto de gasto em reais")):
+    """Tenta de novo depois de uma falha (ou de atingir o orçamento, com --budget)."""
+    orchestrator.retry(_story_id(story), budget)
     typer.echo("Retomando.")
 
 

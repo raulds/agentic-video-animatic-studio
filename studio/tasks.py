@@ -13,7 +13,7 @@ from dramatiq.middleware import CurrentMessage
 from google.genai import errors as genai_errors
 from pydantic_ai.exceptions import ModelHTTPError
 
-from studio import events
+from studio import events, observability
 from studio.config import settings
 from studio.db import session
 from studio.db.models import Job
@@ -21,6 +21,8 @@ from studio.pipeline import work
 from studio.providers.image import ImageQuotaError
 
 log = logging.getLogger("studio.tasks")
+
+observability.setup("worker")
 
 broker = RedisBroker(url=settings.redis_url)
 broker.add_middleware(CurrentMessage())
@@ -51,6 +53,8 @@ def event_type(key: str, phase: str) -> tuple[str, str]:
             return (f"{'character.reference' if sub == 'ref' else 'shot.image'}.{phase}", f"{sub}:{name}")
         case "audio":
             return f"line.audio.{phase}", rest
+        case "review":
+            return f"shot.review.{phase}", rest
         case "edit":
             return f"timeline.edit.{phase}", "timeline"
         case _:

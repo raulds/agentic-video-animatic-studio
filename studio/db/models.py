@@ -10,7 +10,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import (JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text,
+from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text,
                         func, text)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -79,7 +79,8 @@ class Asset(Base):
     owner: Mapped[str] = mapped_column(String(80))        # ex.: "ref:Bia", "shot:7", "line:2.1", "video"
     version: Mapped[int] = mapped_column(Integer)
     path: Mapped[str] = mapped_column(Text)               # relativo a settings.data_dir
-    meta: Mapped[dict] = mapped_column(JsonB, default=dict)   # duração, dimensões, prompt, modelo
+    meta: Mapped[dict] = mapped_column(JsonB, default=dict)   # duração, dimensões, prompt, modelo, review
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     is_current: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = _created()
 
@@ -115,6 +116,7 @@ class AgentRun(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     requests: Mapped[int] = mapped_column(Integer, default=0)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = _created()
 

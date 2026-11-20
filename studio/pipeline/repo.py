@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.orm import Session
 
-from studio.db.models import Artifact, Asset, Client, Story
+from studio.db.models import AgentRun, Artifact, Asset, Client, Story
 from studio.schemas import (Briefing, Casting, ClientProfile, Script, StoryConcept, Storyboard,
                             StyleBible, Timeline)
 
@@ -74,14 +74,35 @@ def current_assets(s: Session, story_id) -> dict[str, Asset]:
     return {a.owner: a for a in rows}
 
 
+def latest_asset(s: Session, story_id, owner: str) -> Asset | None:
+    return s.scalars(select(Asset).where(Asset.story_id == story_id, Asset.owner == owner)
+                     .order_by(Asset.version.desc())).first()
+
+
+def rejected_streak(s: Session, story_id, owner: str) -> int:
+    """Quantas versões seguidas (da mais nova para trás) o Revisor reprovou."""
+    n = 0
+    for i, a in enumerate(s.scalars(select(Asset).where(Asset.story_id == story_id, Asset.owner == owner)
+                                    .order_by(Asset.version.desc()))):
+        review = a.meta.get("review")
+        if review is None and i == 0:
+            continue     # a versão mais nova ainda não foi revisada
+        if not review or review.get("approved") or review.get("gave_up"):
+            break
+        n += 1
+    return n
+
+
 def next_asset_version(s: Session, story_id, owner: str) -> int:
     return (s.scalar(select(func.max(Asset.version)).where(
         Asset.story_id == story_id, Asset.owner == owner)) or 0) + 1
 
 
-def save_asset(s: Session, story_id, kind: str, owner: str, version: int, path: str, meta: dict) -> Asset:
+def save_asset(s: Session, story_id, kind: str, owner: str, version: int, path: str, meta: dict,
+               cost_usd: float = 0.0) -> Asset:
     invalidate_asset(s, story_id, owner)
-    asset = Asset(story_id=story_id, kind=kind, owner=owner, version=version, path=path, meta=meta)
+    asset = Asset(story_id=story_id, kind=kind, owner=owner, version=version, path=path, meta=meta,
+                  cost_usd=cost_usd)
     s.add(asset)
     return asset
 
@@ -89,6 +110,15 @@ def save_asset(s: Session, story_id, kind: str, owner: str, version: int, path: 
 def invalidate_asset(s: Session, story_id, owner: str) -> int:
     return s.execute(update(Asset).where(Asset.story_id == story_id, Asset.owner == owner,
                                          Asset.is_current).values(is_current=False)).rowcount
+
+
+def story_cost(s: Session, story_id) -> dict[str, float]:
+    """Custo em USD por categoria, contando TODAS as versões (refazer também custa)."""
+    agents = s.scalar(select(func.coalesce(func.sum(AgentRun.cost_usd), 0)).where(AgentRun.story_id == story_id))
+    rows = s.execute(select(Asset.kind, func.coalesce(func.sum(Asset.cost_usd), 0))
+                     .where(Asset.story_id == story_id).group_by(Asset.kind)).all()
+    out = {"agentes": float(agents)} | {{"image": "imagens", "audio": "vozes"}.get(k, k): float(v) for k, v in rows}
+    return {k: v for k, v in out.items() if v}
 
 
 # ------------------------------------------------------------------ contexto

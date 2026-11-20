@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 
 NARRATOR = "Narrador"
 WORDS_PER_SECOND = 2.0   # medido no gemini-3.8-flash-tts em PT-BR (com as pausas da atuação)
+SLOW_WORDS_PER_SECOND = 0.9   # falas cantadas/sussurradas: medido ~0,8 palavra/s
+SLOW_HINTS = ("cant", "sussurr", "ópera", "lent")
 VOICE_TAGS = ["<short pause>", "<long pause>", "<sigh>", "<laugh>", "<gasp>", "<breath>",
               "<whispers>", "<cough>", "<throat-clearing>"]
 _TAG_RE = re.compile(r"\s*<[^>]+>\s*")
@@ -75,9 +77,11 @@ class Script(BaseModel):
         return [line for scene in self.scenes for line in scene.lines]
 
     def estimated_duration_s(self) -> float:
-        words = sum(len(line.subtitle.split()) for line in self.all_lines())
-        pauses = 0.6 * len(self.all_lines())
-        return words / WORDS_PER_SECOND + pauses
+        total = 0.0
+        for line in self.all_lines():
+            slow = any(h in line.emotion.lower() for h in SLOW_HINTS)
+            total += len(line.subtitle.split()) / (SLOW_WORDS_PER_SECOND if slow else WORDS_PER_SECOND)
+        return total + 1.1 * len(self.all_lines())   # respiros e trocas de shot (medido)
 
     def to_markdown(self) -> str:
         out = [f"# {self.title}", "", f"*{self.logline}*", "", f"**Gancho:** {self.hook}", "",

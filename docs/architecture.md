@@ -3,7 +3,7 @@
 > Estúdio agêntico para criar histórias em vídeo (formato **animatic**) para Instagram e YouTube.
 > Primeiro cliente: **Revisio**. O estúdio é genérico: cada cliente traz o seu perfil de marca.
 
-Status: **Fases 0 a 3 implementadas**: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams e orquestrador. Falta a Fase 4 (Revisor, custo em US$, Logfire) e a 5 (UI). Ver [README](../README.md).
+Status: **Fases 0 a 4 implementadas**: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams, orquestrador, Revisor com loop de correção, custo e orçamento por história, e Logfire. Falta a Fase 5 (UI) e o áudio de verdade (trilha e SFX). Ver [README](../README.md).
 
 Notas da implementação (novembro de 2026):
 - Texto: `gemini-4-hydrogen` com `FallbackModel` para `gemini-3.8-flash`. O `gemini-2.5-pro` não está disponível para chaves novas.
@@ -15,6 +15,10 @@ Notas da implementação (novembro de 2026):
   - Uma tabela `job` (com índice único parcial para jobs ativos) dá a idempotência do orquestrador.
   - O orquestrador roda como processo próprio (`studio orchestrator`), não numa fila Dramatiq.
   - O Editor é uma task determinística (o áudio dita o tempo), não um agente.
+  - As vozes são gravadas na etapa do roteiro (antes da aprovação), para medir a duração real. Se o vídeo estimado (falas + ~1,1 s por fala) passar 25% do alvo, o orquestrador pede um corte ao Roteirista, até 2 vezes.
+  - O Revisor roda na produção, um job `review:shot:<n>` por imagem. Se reprovar, a versão sai de cena e a próxima usa a `fixed_prompt` dele. Depois de 2 reprovações seguidas, a imagem fica e o `status` avisa o humano.
+  - Orçamento por história (padrão R$ 8): antes de enfileirar mais trabalho, o orquestrador soma o custo; ao atingir o teto, pausa a história.
+  - Primeiro teste com imagens reais (história de 30 s): 20 revisões e 11 reprovações (texto em capa de livro, enquadramento errado, celular deformado), num total de R$ 6,96, dos quais R$ 1,52 foram do Revisor.
   - SQLAlchemy síncrono (psycopg 3): os actors Dramatiq são síncronos e rodam os agentes com `asyncio.run`.
 
 ---

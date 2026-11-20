@@ -29,7 +29,14 @@ def _client() -> genai.Client:
         return _instance
 
 
-def generate(prompt: str, references: list[Path], aspect_ratio: str) -> Image.Image:
+class Generated:
+    """Imagem gerada + tokens usados (para o custo)."""
+
+    def __init__(self, image: Image.Image, input_tokens: int, output_tokens: int):
+        self.image, self.input_tokens, self.output_tokens = image, input_tokens, output_tokens
+
+
+def generate(prompt: str, references: list[Path], aspect_ratio: str) -> Generated:
     contents: list = [Image.open(p) for p in references]
     contents.append(prompt)
     try:
@@ -48,9 +55,12 @@ def generate(prompt: str, references: list[Path], aspect_ratio: str) -> Image.Im
                 "ative o faturamento no Google AI Studio ou use --images placeholder."
             ) from e
         raise
+    usage = response.usage_metadata
     for part in response.candidates[0].content.parts:
         if part.inline_data and part.inline_data.data:
-            return Image.open(BytesIO(part.inline_data.data)).convert("RGB")
+            return Generated(Image.open(BytesIO(part.inline_data.data)).convert("RGB"),
+                             (usage and usage.prompt_token_count) or 0,
+                             (usage and usage.candidates_token_count) or 1290)
     raise RuntimeError(f"Nenhuma imagem na resposta: {response.text!r}")
 
 

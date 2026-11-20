@@ -4,6 +4,7 @@ Chaves:
     agent:<concept|script|art|storyboard|casting>   agentes Pydantic AI
     image:ref:<Personagem>  image:shot:<n>           Nano Banana (ou placeholder)
     audio:line:<id>                                  Gemini TTS
+    review:shot:<n>                                  Revisor (QA multimodal)
     edit:timeline                                    timeline (determinístico: o áudio dita o tempo)
     render:video                                     ffmpeg
 """
@@ -12,9 +13,12 @@ import asyncio
 import json
 import time
 
-from studio import storage
+from studio import costs, storage
 from studio.agents import art_director, casting, screenwriter, showrunner, storyboarder
+from studio.agents import reviewer
 from studio.agents.deps import StudioDeps
+from studio.agents.reviewer import ReviewDeps
+from studio.config import settings
 from studio.db import session
 from studio.db.models import AgentRun
 from studio.pipeline import repo
@@ -47,6 +51,8 @@ def execute(story_id, key: str) -> dict:
             return make_reference(story_id, name) if owner_kind == "ref" else make_shot(story_id, int(name))
         case "audio":
             return make_line_audio(story_id, rest.partition(":")[2])
+        case "review":
+            return review_shot(story_id, int(rest.partition(":")[2]))
         case "edit":
             return build_timeline(story_id)
         case "render":
@@ -76,12 +82,8 @@ def run_agent(story_id, name: str) -> dict:
                            duration_ms=int((time.perf_counter() - started) * 1000)))
         raise
 
-    usage = result.usage
+    record_run(story_id, name, result, started)
     with session() as s:
-        s.add(AgentRun(story_id=story_id, agent=name, model=result.response.model_name or "",
-                       input_tokens=usage.input_tokens or 0, output_tokens=usage.output_tokens or 0,
-                       requests=usage.requests or 0,
-                       duration_ms=int((time.perf_counter() - started) * 1000)))
         art = repo.save_artifact(s, story_id, kind, result.output, feedback=feedback)
         story = repo.lock_story(s, story_id)
         if feedback:
@@ -90,6 +92,16 @@ def run_agent(story_id, name: str) -> dict:
             story.title = result.output.title
         version = art.version
     return {"artifact": kind, "version": version}
+
+
+def record_run(story_id, name: str, result, started: float) -> None:
+    usage, model = result.usage, result.response.model_name or ""
+    with session() as s:
+        s.add(AgentRun(story_id=story_id, agent=name, model=model,
+                       input_tokens=usage.input_tokens or 0, output_tokens=usage.output_tokens or 0,
+                       requests=usage.requests or 0,
+                       cost_usd=costs.tokens(model, usage.input_tokens or 0, usage.output_tokens or 0),
+                       duration_ms=int((time.perf_counter() - started) * 1000)))
 
 
 def json_dump(data: dict) -> str:
@@ -125,17 +137,21 @@ def make_reference(story_id, name: str) -> dict:
               "Corpo inteiro em três vistas (frente, perfil, costas) e um close do rosto, sobre fundo "
               f"branco liso. Uma única folha.\n\nEstilo: {ctx.style.style_prompt}")
     if _placeholder_mode(ctx.story):
-        im = image_provider.placeholder(name.upper(), look.visual_description, (1920, 1080))
-        model = "placeholder"
+        im, model, cost = image_provider.placeholder(name.upper(), look.visual_description, (1920, 1080)), "placeholder", 0.0
     else:
-        im = image_provider.generate(prompt, [], "16:9")
-        model = image_provider.settings.image_model
+        im, model, cost = _generate(prompt, [], "16:9")
     rel = storage.asset_relpath(story_id, owner, version, "png")
     im.save(storage.absolute(rel))
     with session() as s:
         repo.save_asset(s, story_id, "image", owner, version, rel,
-                        {"prompt": prompt, "model": model, "size": im.size})
+                        {"prompt": prompt, "model": model, "size": im.size}, cost)
     return {"owner": owner, "version": version, "path": rel}
+
+
+def _generate(prompt: str, refs: list, fmt: str):
+    model = image_provider.settings.image_model
+    gen = image_provider.generate(prompt, refs, fmt)
+    return gen.image, model, costs.tokens(model, gen.input_tokens, gen.output_tokens)
 
 
 def shot_prompt(shot, style: StyleBible, script: Script, fmt: str) -> str:
@@ -159,21 +175,60 @@ def make_shot(story_id, number: int) -> dict:
         for c in ctx.script.characters:
             if ref := repo.current_asset(s, story_id, f"ref:{c.name}"):
                 refs[c.name] = storage.absolute(ref.path)
+        # Se o Revisor reprovou a versão anterior, usa a descrição corrigida que ele escreveu.
+        attempt = repo.rejected_streak(s, story_id, owner) + 1
+        last = repo.latest_asset(s, story_id, owner)
+        fixed = (last.meta.get("review") or {}).get("fixed_prompt") if attempt > 1 else None
     shot = next(sh for sh in ctx.storyboard.shots if sh.number == number)
+    if fixed:
+        shot = shot.model_copy(update={"image_prompt": fixed})
     fmt = ctx.briefing.format
     prompt = shot_prompt(shot, ctx.style, ctx.script, fmt)
     if _placeholder_mode(ctx.story):
-        im = image_provider.placeholder(f"SHOT {number}", shot.image_prompt, SIZES[fmt], number)
-        model = "placeholder"
+        im, model, cost = image_provider.placeholder(f"SHOT {number}", shot.image_prompt, SIZES[fmt], number), "placeholder", 0.0
     else:
-        im = image_provider.generate(prompt, [refs[n] for n in shot.characters if n in refs], fmt)
-        model = image_provider.settings.image_model
+        im, model, cost = _generate(prompt, [refs[n] for n in shot.characters if n in refs], fmt)
     rel = storage.asset_relpath(story_id, owner, version, "png")
     im.save(storage.absolute(rel))
     with session() as s:
         repo.save_asset(s, story_id, "image", owner, version, rel,
-                        {"prompt": prompt, "model": model, "size": im.size})
-    return {"owner": owner, "version": version, "path": rel}
+                        {"prompt": prompt, "image_prompt": shot.image_prompt, "model": model,
+                         "size": im.size, "attempt": attempt}, cost)
+    return {"owner": owner, "version": version, "attempt": attempt}
+
+
+# ------------------------------------------------------------------ revisão (QA)
+
+def review_shot(story_id, number: int) -> dict:
+    """O Revisor olha a imagem. Reprovou → a versão sai de cena e o orquestrador gera outra."""
+    owner = f"shot:{number}"
+    with session() as s:
+        ctx = repo.context(s, story_id)
+        asset = repo.current_asset(s, story_id, owner)
+        refs = {}
+        for c in ctx.script.characters:
+            if ref := repo.current_asset(s, story_id, f"ref:{c.name}"):
+                refs[c.name] = storage.absolute(ref.path)
+        streak = repo.rejected_streak(s, story_id, owner)
+    shot = next(sh for sh in ctx.storyboard.shots if sh.number == number)
+    shot = shot.model_copy(update={"image_prompt": asset.meta.get("image_prompt", shot.image_prompt)})
+
+    started = time.perf_counter()
+    result = asyncio.run(reviewer.run(ReviewDeps(script=ctx.script, style=ctx.style, shot=shot),
+                                      storage.absolute(asset.path),
+                                      {n: refs[n] for n in shot.characters if n in refs}))
+    record_run(story_id, "reviewer", result, started)
+    review = result.output.model_dump()
+    gave_up = not review["approved"] and streak + 1 >= settings.max_shot_reviews
+    review["gave_up"] = gave_up
+
+    with session() as s:
+        asset = repo.current_asset(s, story_id, owner)
+        asset.meta = {**asset.meta, "review": review}   # JSONB: reatribuir para o SQLAlchemy salvar
+        if not review["approved"] and not gave_up:
+            asset.is_current = False                     # o orquestrador vai pedir uma nova imagem
+    return {"owner": owner, "approved": review["approved"], "gave_up": gave_up,
+            "issues": "; ".join(review["issues"])[:300]}
 
 
 # ------------------------------------------------------------------ vozes
@@ -194,7 +249,7 @@ def make_line_audio(story_id, line_id: str) -> dict:
     with session() as s:
         repo.save_asset(s, story_id, "audio", owner, version, rel,
                         {"voice": voice, "style": style, "duration_s": duration,
-                         "model": tts.settings.tts_model})
+                         "model": tts.settings.tts_model}, costs.tts(line.text, duration))
     return {"owner": owner, "version": version, "duration_s": round(duration, 2)}
 
 

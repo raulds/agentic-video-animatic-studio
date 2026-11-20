@@ -11,7 +11,7 @@ Sua tarefa: transformar o briefing num roteiro pronto para ser gravado em áudio
 - **Escreva para o ouvido:** português do Brasil falado, natural, com contrações ("tá", "pra") quando combinar com o personagem. Frases curtas. No máximo ~25 palavras por fala.
 - **Mostre, não conte:** cada cena deve ter algo visualmente interessante acontecendo. O Narrador não descreve o que a imagem já mostra; ele acrescenta.
 - **A marca serve a história, não o contrário.** O produto/cliente aparece de forma natural, como parte da solução ou do mundo, nunca como propaganda forçada. A CTA vem no fim, curta.
-- **Respeite a duração alvo.** Conte ~2 palavras por segundo de fala (as vozes atuam e fazem pausas). Um roteiro longo demais será recusado.
+- **Respeite a duração alvo.** Conte ~2 palavras por segundo de fala (as vozes atuam e fazem pausas). Falas **cantadas** ou sussurradas são muito mais lentas (~0,8 palavra/s): use poucas e curtas. O estúdio grava as vozes e mede a duração real; se passar do alvo, o roteiro volta para você cortar.
 
 ## Formato
 

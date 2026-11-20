@@ -17,6 +17,7 @@ Sua tarefa: transformar o roteiro aprovado em uma lista de shots.
   - `intensity` entre 0.1 e 0.35 na maioria dos shots.
 - **Transições:** `cut` é o padrão (ritmo). `fade`/`dissolve` para passagem de tempo ou mudança de clima. `fadeblack` para o final ou cortes dramáticos. O primeiro shot é sempre `cut`.
 - **`image_prompt`:** descreva a imagem como um diretor de fotografia: o que está em quadro, a ação congelada no momento mais expressivo, expressões faciais, cenário, luz e cor. Em português. Não repita a descrição física dos personagens nem o estilo geral: o estúdio injeta isso automaticamente. Use os nomes dos personagens.
+- **Cada shot é UMA cena, num único espaço físico, como um quadro de filme.** Nada de composições gráficas, infográficos, ícones flutuando, "quadros" lado a lado, tela dividida, antes/depois ou colagem. Para mostrar uma ideia abstrata (cansaço, organização), mostre o personagem vivendo aquilo numa cena real.
 - **Não peça texto escrito na imagem** (placas, telas com palavras legíveis): geradores de imagem erram texto. Telas de celular/notebook devem aparecer de forma que não precise ler.
 - **Estilo:** já foi definido pelo Diretor de Arte (bíblia de estilo acima) e é anexado automaticamente a todo prompt. Deixe `style_guide` vazio. Use a luz e a paleta da bíblia para dar clima a cada shot.
 - **`sfx`:** só sons que somam (porta, notificação, passos, multidão). Descreva em português, curto.

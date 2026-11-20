@@ -22,8 +22,25 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     events_stream: str = "studio.events"
 
+    # Preços (USD por 1M tokens, plano pago, novembro de 2026). Confira em ai.google.dev/gemini-api/docs/pricing
+    prices: dict[str, tuple[float, float]] = {
+        "gemini-4-hydrogen": (1.50, 7.50),
+        "gemini-3.8-flash": (0.75, 3.75),     # dobra em 1º/jan/2027
+        "gemini-3.5-flash": (0.75, 3.75),     # não listado; assumido igual ao 3.6/3.8 Flash
+        "gemini-3.8-flash-tts": (0.50, 9.00), # saída = áudio, 25 tokens por segundo
+        "gemini-2.5-flash-image": (0.30, 30.00),  # saída = imagem, ~1290 tokens (US$ 0,039)
+    }
+    usd_brl: float = 5.40   # câmbio usado para mostrar o custo em reais (ajuste no .env)
+
+    # Observabilidade: crie um projeto em logfire.pydantic.dev e coloque o token no .env
+    logfire_token: str = ""
+
     # Limites
     max_job_attempts: int = 3     # tentativas por job (Dramatiq) antes de marcar a história como FAILED
+    max_shot_reviews: int = 2     # imagens reprovadas pelo Revisor antes de desistir e avisar o humano
+    story_budget_brl: float = 8.0 # teto de gasto por história; ao atingir, a história pausa (studio retry --budget)
+    duration_tolerance: float = 0.25   # quanto a fala real pode passar do alvo antes da revisão automática
+    max_auto_revisions: int = 2   # revisões automáticas do roteiro por duração
 
     data_dir: Path = ROOT / "data"
     clients_dir: Path = ROOT / "clients"

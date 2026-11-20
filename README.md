@@ -35,7 +35,7 @@ uv run studio status <id>     # etapa, jobs, versões, tokens, caminho do vídeo
 ## Pipeline
 
 ```
-Conceito → Roteiro ⏸ → Arte ⏸ → Storyboard → Produção → Edição → Render ⏸ → Pronto
+Conceito → Roteiro (+ vozes) ⏸ → Arte ⏸ → Storyboard → Produção (+ Revisor) → Edição → Render ⏸ → Pronto
 ```
 
 Nas etapas com ⏸ a história para e espera você:
@@ -64,6 +64,15 @@ Nada é sobrescrito: cada artefato e cada asset ganha uma nova versão no Postgr
 | Diretor de Arte | `studio/agents/art_director.py` | `StyleBible` |
 | Storyboarder | `studio/agents/storyboarder.py` | `Storyboard` |
 | Escalação de vozes | `studio/agents/casting.py` | `Casting` |
+| Revisor (QA, multimodal) | `studio/agents/reviewer.py` | `ShotReview` |
+
+## Qualidade e custo
+
+- **Vozes gravadas na etapa do roteiro:** você aprova o roteiro já sabendo a duração real (`studio show <id> audio` lista os áudios). Se o vídeo estimado passar mais de 25% do alvo, o Roteirista recebe um pedido automático de corte, no máximo 2 vezes.
+- **Revisor:** cada imagem de shot é comparada com as fichas dos personagens. Se for reprovada, ele escreve uma descrição corrigida e a imagem é refeita uma vez (no máximo 2 imagens por shot). Se a segunda também for reprovada, o `status` mostra um aviso para você decidir (`studio redo`). `studio show <id> storyboard` mostra o veredito de cada shot. `studio new --no-review` desliga o Revisor.
+- **Orçamento:** cada história tem um teto de gasto (padrão R$ 8, ou `studio new --budget 5`). Ao atingir o teto, ela pausa antes de gastar mais; para continuar, use `studio retry <id> --budget 12`.
+- **Custo:** `studio status` mostra o custo em reais por categoria, contando todas as versões. Os preços ficam em `studio/config.py` (`prices`) e o câmbio em `USD_BRL` no `.env`.
+- **Logfire (opcional):** crie um projeto em [logfire.pydantic.dev](https://logfire.pydantic.dev), gere um token de escrita e coloque `LOGFIRE_TOKEN=...` no `.env`. Você passa a ver cada prompt, resposta, validação, tokens e tempo de cada agente.
 
 Os prompts ficam em `studio/prompts/`, os modelos em `.env`/`studio/config.py` e o perfil de cada cliente em `clients/<cliente>.toml`.
 Para processos separados (produção): `uv run studio worker` e `uv run studio orchestrator`.

@@ -8,13 +8,13 @@ Ele é chamado a cada evento do stream e numa varredura periódica (rede de segu
 import logging
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from studio import events
+from studio import costs, events
 from studio.config import settings
 from studio.db import session
-from studio.db.models import Job, Story
+from studio.db.models import Artifact, Job, Story
 from studio.pipeline import repo
 
 log = logging.getLogger("studio.orchestrator")
@@ -22,9 +22,10 @@ log = logging.getLogger("studio.orchestrator")
 STAGES = ["concept", "script", "art", "storyboard", "production", "editing", "rendering", "done"]
 CHECKPOINTS = {"script", "art", "rendering"}     # param e esperam `studio approve`
 ACTIVE = ("queued", "running")
+PAUSE_PER_LINE = 1.1   # medido: respiros, trocas de shot e shots sem fala (~1,0–1,2 s por fala)
 
 # prefixo da chave do job → actor Dramatiq (ver studio/tasks.py)
-ACTORS = {"agent": "agent_task", "image": "image_task", "audio": "audio_task",
+ACTORS = {"agent": "agent_task", "review": "agent_task", "image": "image_task", "audio": "audio_task",
           "edit": "render_task", "render": "render_task"}
 
 
@@ -37,7 +38,13 @@ def missing_work(s: Session, story: Story) -> list[str]:
     if stage == "concept":
         return [] if has("concept") else ["agent:concept"]
     if stage == "script":
-        return [] if has("script") else ["agent:script"]
+        # Vozes já na etapa do roteiro: a duração REAL do áudio é conhecida antes da aprovação.
+        if not has("script"):
+            return ["agent:script"]
+        if not has("casting"):
+            return ["agent:casting"]
+        script = repo.load(s, sid, "script")
+        return [f"audio:line:{ln.id}" for ln in script.all_lines() if f"line:{ln.id}" not in assets]
     if stage == "storyboard":
         return [] if has("storyboard") else ["agent:storyboard"]
     if stage == "editing":
@@ -54,12 +61,16 @@ def missing_work(s: Session, story: Story) -> list[str]:
     if stage == "production":
         todo = [f"image:ref:{c.name}" for c in style.characters if f"ref:{c.name}" not in assets]
         board = repo.load(s, sid, "storyboard")
+        review = story.options.get("images") != "placeholder" and story.options.get("review", True)
         for shot in board.shots:
+            owner = f"shot:{shot.number}"
             refs_ready = all(f"ref:{n}" in assets for n in shot.characters)
-            if f"shot:{shot.number}" not in assets and refs_ready:
-                todo.append(f"image:shot:{shot.number}")
+            if owner not in assets and refs_ready:
+                todo.append(f"image:{owner}")
             elif not refs_ready:
-                todo.append(f"wait:shot:{shot.number}")     # espera a referência ficar pronta
+                todo.append(f"wait:{owner}")     # espera a referência ficar pronta
+            elif review and "review" not in assets[owner].meta:
+                todo.append(f"review:{owner}")   # o Revisor ainda não olhou esta versão
         script = repo.load(s, sid, "script")
         if not has("casting"):
             todo.append("agent:casting")
@@ -67,6 +78,68 @@ def missing_work(s: Session, story: Story) -> list[str]:
             todo += [f"audio:line:{ln.id}" for ln in script.all_lines() if f"line:{ln.id}" not in assets]
         return todo
     return []
+
+
+def speech_duration(s: Session, story_id) -> tuple[float, int] | None:
+    """Soma das falas gravadas e o número de falas (None se ainda falta alguma)."""
+    script = repo.load(s, story_id, "script")
+    assets = repo.current_assets(s, story_id)
+    if script is None or any(f"line:{ln.id}" not in assets for ln in script.all_lines()):
+        return None
+    lines = script.all_lines()
+    return sum(assets[f"line:{ln.id}"].meta["duration_s"] for ln in lines), len(lines)
+
+
+def estimated_video_s(speech: float, n_lines: int) -> float:
+    return speech + PAUSE_PER_LINE * n_lines     # respiros entre falas e trocas de shot
+
+
+def duration_exceeded(s: Session, story: Story, published: list) -> bool:
+    """Se o áudio real passou muito do alvo, pede ao Roteirista um corte (até N vezes)."""
+    measured = speech_duration(s, story.id)
+    if measured is None:
+        return False
+    target = story.briefing["target_duration_s"]
+    estimate = estimated_video_s(*measured)
+    if estimate <= target * (1 + settings.duration_tolerance):
+        return False
+    auto = s.scalar(select(func.count()).select_from(Artifact).where(
+        Artifact.story_id == story.id, Artifact.kind == "script", Artifact.feedback.like("[auto]%")))
+    if auto >= settings.max_auto_revisions:
+        return False     # desiste e deixa o humano decidir no checkpoint (o status mostra o aviso)
+    cut = round((1 - target / estimate) * 100)
+    story.pending_feedback = (
+        f"[auto] As falas gravadas somam {measured[0]:.0f}s e o vídeo ficaria com ~{estimate:.0f}s, mas o "
+        f"alvo é {target}s. Corte cerca de {cut}% do tempo de fala: menos falas e frases mais curtas. "
+        "Falas cantadas, sussurradas ou muito dramáticas são lentas (~0,8 palavra/s): use poucas.")
+    _invalidate_script(s, story.id)
+    published.append(("script.duration.exceeded",
+                      {"estimate_s": round(estimate), "target_s": target, "auto_revision": auto + 1}))
+    return True
+
+
+def _invalidate_script(s: Session, story_id) -> None:
+    """Roteiro novo → nova escalação e novas vozes."""
+    repo.invalidate_artifact(s, story_id, "script")
+    repo.invalidate_artifact(s, story_id, "casting")
+    for owner in [o for o in repo.current_assets(s, story_id) if o.startswith("line:")]:
+        repo.invalidate_asset(s, story_id, owner)
+
+
+def budget_brl(story: Story) -> float:
+    return story.options.get("budget_brl", settings.story_budget_brl)
+
+
+def over_budget(s: Session, story: Story, published: list) -> bool:
+    """Antes de gastar mais: se a história já atingiu o teto, pausa e espera o humano."""
+    spent = sum(repo.story_cost(s, story.id).values()) * settings.usd_brl
+    if spent < budget_brl(story):
+        return False
+    story.status = "failed"
+    story.status_reason = (f"Orçamento atingido: {costs.reais(spent)} de {costs.reais(budget_brl(story))}. "
+                           "Para continuar: studio retry <id> --budget <novo teto em reais>")
+    published.append(("story.budget.exceeded", {"spent_brl": round(spent, 2), "budget_brl": budget_brl(story)}))
+    return True
 
 
 def advance(story_id: uuid.UUID) -> list[tuple[str, str]]:
@@ -77,7 +150,11 @@ def advance(story_id: uuid.UUID) -> list[tuple[str, str]]:
         story = repo.lock_story(s, story_id)     # SELECT ... FOR UPDATE: um advance por vez
         while story.status == "running":
             todo = missing_work(s, story)
+            if todo and over_budget(s, story, published):
+                break
             if not todo:
+                if story.stage == "script" and duration_exceeded(s, story, published):
+                    continue     # pediu nova versão do roteiro; o próximo loop enfileira o agente
                 if story.stage in CHECKPOINTS:
                     story.status = "awaiting_approval"
                     published.append(("story.awaiting_approval", {"stage": story.stage}))
@@ -152,6 +229,8 @@ def revise(story_id, feedback: str) -> str:
             raise ValueError("Só dá para revisar com feedback quando o roteiro ou a arte esperam aprovação. "
                              "No vídeo final, use `studio redo`.")
         kind = "script" if story.stage == "script" else "style_bible"
+        if kind == "script":
+            _invalidate_script(s, story_id)
         repo.invalidate_artifact(s, story_id, kind)
         if kind == "style_bible":     # novo visual → novas fichas de referência
             for owner in [o for o in repo.current_assets(s, story_id) if o.startswith("ref:")]:
@@ -181,10 +260,12 @@ def redo(story_id, owner: str) -> None:
     events.publish("story.redo.requested", story_id, entity_id=owner)
 
 
-def retry(story_id) -> None:
-    """Depois de uma falha: libera os jobs que falharam para tentar de novo."""
+def retry(story_id, budget_brl: float | None = None) -> None:
+    """Depois de uma falha: libera os jobs que falharam para tentar de novo (e, se pedir, sobe o teto)."""
     with session() as s:
         story = repo.lock_story(s, story_id)
+        if budget_brl is not None:
+            story.options = {**story.options, "budget_brl": budget_brl}
         s.execute(update(Job).where(Job.story_id == story_id, Job.status == "failed")
                   .values(status="abandoned"))
         story.status, story.status_reason = "running", ""
