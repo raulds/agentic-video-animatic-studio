@@ -21,6 +21,7 @@ def context(ctx: RunContext[StudioDeps]) -> str:
     return "\n\n".join(filter(None, [
         ctx.deps.client.as_prompt(),
         ctx.deps.briefing_prompt(),
+        ctx.deps.series_prompt(),
         ctx.deps.style.as_prompt() if ctx.deps.style else "",
         "## Roteiro aprovado (JSON)",
         ctx.deps.script.model_dump_json(indent=1),

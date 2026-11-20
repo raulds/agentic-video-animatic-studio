@@ -7,7 +7,8 @@ from pydantic import BaseModel
 from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.orm import Session
 
-from studio.db.models import AgentRun, Artifact, Asset, Client, Story
+from studio.db.models import AgentRun, Artifact, Asset, Client, Series, Story
+from studio.schemas.series import SeriesBible
 from studio.schemas.sound import SoundDesign, SoundFetch
 from studio.schemas import (Briefing, Casting, ClientProfile, Script, StoryConcept, Storyboard,
                             StyleBible, Timeline)
@@ -144,6 +145,9 @@ class StoryContext:
     storyboard: Storyboard | None
     casting: Casting | None
     timeline: Timeline | None
+    series: SeriesBible | None = None
+    chapter: int | None = None
+    canon: dict | None = None
 
 
 def context(s: Session, story_id) -> StoryContext:
@@ -159,4 +163,14 @@ def context(s: Session, story_id) -> StoryContext:
         storyboard=load(s, story_id, "storyboard"),
         casting=load(s, story_id, "casting"),
         timeline=load(s, story_id, "timeline"),
+        series=_series_bible(s, story),
+        chapter=story.chapter,
+        canon=(s.get(Series, story.series_id).canon or None) if story.series_id else None,
     )
+
+
+def _series_bible(s: Session, story: Story) -> SeriesBible | None:
+    if not story.series_id:
+        return None
+    series = s.get(Series, story.series_id)
+    return SeriesBible.model_validate(series.bible) if series and series.bible else None

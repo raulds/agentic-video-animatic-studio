@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from studio.schemas import Briefing, ClientProfile, Script, StoryConcept, StyleBible
+from studio.schemas.series import SeriesBible
 
 
 @dataclass
@@ -16,6 +17,10 @@ class StudioDeps:
     concept: StoryConcept | None = None
     script: Script | None = None
     style: StyleBible | None = None
+    # Série: a bíblia e o número do capítulo (None para histórias avulsas)
+    series: SeriesBible | None = None
+    chapter: int | None = None
+    fixed_voices: dict[str, str] | None = None     # vozes já fixadas pela série (falante → voz)
     # Revisão: a versão anterior do artefato (JSON) e o feedback humano sobre ela.
     previous: str | None = None
     feedback: str | None = None
@@ -28,6 +33,9 @@ class StudioDeps:
             f"Plataforma: {b.platform} | Formato: {b.format} | Duração alvo: {b.target_duration_s}s",
             f"Observações: {b.notes}" if b.notes else "",
         ]))
+
+    def series_prompt(self) -> str:
+        return self.series.as_prompt(self.chapter) if self.series else ""
 
     def revision_prompt(self) -> str:
         if not self.feedback:

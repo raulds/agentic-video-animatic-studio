@@ -26,6 +26,7 @@ def context(ctx: RunContext[StudioDeps]) -> str:
     return "\n\n".join(filter(None, [
         ctx.deps.client.as_prompt(),
         ctx.deps.briefing_prompt(),
+        ctx.deps.series_prompt(),
         ctx.deps.concept.as_prompt() if ctx.deps.concept else "",
         f"## Roteiro aprovado: {script.title}\n{script.logline}\n\nPersonagens:\n{chars}\n\nCenas:\n{scenes}",
         ctx.deps.revision_prompt(),

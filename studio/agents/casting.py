@@ -31,7 +31,11 @@ def characters(ctx: RunContext[StudioDeps]) -> str:
     lines = [f"- {c.name} ({c.role}): voz {c.voice_description}" for c in script.characters]
     if any(line.speaker == NARRATOR for line in script.all_lines()):
         lines.append(f"- {NARRATOR}: narrador da história; tom: {ctx.deps.client.tone}")
-    return "## Personagens\n" + "\n".join(lines) + "\n\n" + ctx.deps.revision_prompt()
+    if fixed := ctx.deps.fixed_voices:
+        lines.append("\n## Vozes já fixadas pela série (use exatamente estas e não as repita para outros)\n"
+                     + "\n".join(f"- {sp}: {v}" for sp, v in fixed.items()))
+    return ("## Personagens\n" + "\n".join(lines) + "\n\n" + ctx.deps.series_prompt() + "\n\n"
+            + ctx.deps.revision_prompt())
 
 
 @casting_agent.output_validator
@@ -46,6 +50,10 @@ def validate(ctx: RunContext[StudioDeps], casting: Casting) -> Casting:
     voices = [a.voice for a in casting.assignments]
     if len(set(voices)) != len(voices):
         problems.append("Cada personagem precisa de uma voz diferente.")
+    for a in casting.assignments:
+        fixed = (ctx.deps.fixed_voices or {}).get(a.speaker)
+        if fixed and a.voice != fixed:
+            problems.append(f"{a.speaker} já tem a voz {fixed} na série.")
     if problems:
         raise ModelRetry("Corrija a escalação:\n- " + "\n- ".join(problems))
     return casting

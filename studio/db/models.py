@@ -38,6 +38,25 @@ class Client(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class Series(Base):
+    """Uma série de capítulos com a mesma bíblia (personagens, mundo, estilo)."""
+
+    __tablename__ = "series"
+    id: Mapped[uuid.UUID] = _uuid()
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("client.id"))
+    title: Mapped[str] = mapped_column(String(200), default="")
+    briefing: Mapped[dict] = mapped_column(JsonB)          # ideia, nº de capítulos, duração, formato
+    options: Mapped[dict] = mapped_column(JsonB, default=dict)
+    bible: Mapped[dict | None] = mapped_column(JsonB)       # SeriesBible atual
+    bible_version: Mapped[int] = mapped_column(Integer, default=0)
+    approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Cânone: o que os capítulos aprovados fixaram e os próximos herdam
+    # {"style": {...}, "looks": {nome: desc}, "refs": {nome: path}, "voices": {falante: voz}, "from": {...}}
+    canon: Mapped[dict] = mapped_column(JsonB, default=dict)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)   # chamadas do Roteirista da série
+    created_at: Mapped[datetime] = _created()
+
+
 class Story(Base):
     __tablename__ = "story"
     id: Mapped[uuid.UUID] = _uuid()
@@ -49,6 +68,8 @@ class Story(Base):
     status: Mapped[str] = mapped_column(String(40), default="running")  # running | awaiting_approval | failed | done
     status_reason: Mapped[str] = mapped_column(Text, default="")
     pending_feedback: Mapped[str] = mapped_column(Text, default="")     # feedback humano ainda não usado
+    series_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("series.id"), index=True)
+    chapter: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())

@@ -18,7 +18,8 @@ showrunner = Agent(
 @showrunner.instructions
 def context(ctx: RunContext[StudioDeps]) -> str:
     return "\n\n".join(filter(None, [
-        ctx.deps.client.as_prompt(), ctx.deps.briefing_prompt(), ctx.deps.revision_prompt(),
+        ctx.deps.client.as_prompt(), ctx.deps.briefing_prompt(),
+        ctx.deps.series_prompt(), ctx.deps.revision_prompt(),
     ]))
 
 

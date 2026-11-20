@@ -25,7 +25,7 @@ from studio.schemas.sound import SoundDesign, SoundFetch
 from studio.config import settings
 from studio.db import session
 from studio.db.models import AgentRun
-from studio.pipeline import repo
+from studio.pipeline import canon, repo
 from studio.providers import image as image_provider
 from studio.providers import tts
 from studio.render.ffmpeg import fit_music, make_music, make_whoosh, probe_duration, render
@@ -75,9 +75,19 @@ def run_agent(story_id, name: str) -> dict:
         previous = repo.latest_artifact(s, story_id, kind)
         feedback = ctx.story.pending_feedback if previous and not previous.is_current else ""
         deps = StudioDeps(client=ctx.client, briefing=ctx.briefing, concept=ctx.concept,
-                          script=ctx.script, style=ctx.style,
+                          script=ctx.script, style=ctx.style, series=ctx.series, chapter=ctx.chapter,
                           feedback=feedback or None,
-                          previous=json_dump(previous.data) if feedback else None)
+                          previous=json_dump(previous.data) if feedback else None,
+                          fixed_voices=(ctx.canon or {}).get("voices") or None)
+
+    # Série: o que um capítulo anterior já fixou é herdado sem chamar o agente
+    if ctx.canon and not feedback:
+        inherited = {"casting": canon.casting, "style_bible": canon.style}.get(kind)
+        if inherited and (output := inherited(ctx.canon, ctx.script)):
+            with session() as s:
+                art = repo.save_artifact(s, story_id, kind, output, feedback="[herdado da série]")
+                version = art.version
+            return {"artifact": kind, "version": version, "inherited": True}
 
     started = time.perf_counter()
     try:
@@ -89,13 +99,16 @@ def run_agent(story_id, name: str) -> dict:
         raise
 
     record_run(story_id, name, result, started)
+    output = result.output
+    if kind == "style_bible" and ctx.canon:
+        output = canon.enforce(ctx.canon, output)     # personagens novos: o resto continua do cânone
     with session() as s:
-        art = repo.save_artifact(s, story_id, kind, result.output, feedback=feedback)
+        art = repo.save_artifact(s, story_id, kind, output, feedback=feedback)
         story = repo.lock_story(s, story_id)
         if feedback:
             story.pending_feedback = ""
         if kind == "script":
-            story.title = result.output.title
+            story.title = output.title
         version = art.version
     return {"artifact": kind, "version": version}
 
@@ -138,10 +151,16 @@ def make_reference(story_id, name: str) -> dict:
     with session() as s:
         ctx = repo.context(s, story_id)
         version = repo.next_asset_version(s, story_id, owner)
+    if inherited := (ctx.canon or {}).get("refs", {}).get(name):
+        with session() as s:     # mesma imagem do capítulo que fixou o personagem: custo zero
+            repo.save_asset(s, story_id, "image", owner, version, inherited, {"inherited": True})
+        return {"owner": owner, "version": version, "inherited": True}
     look = ctx.style.look(name)
     prompt = (f"Ficha de personagem (character sheet) de {name}: {look.visual_description} "
               "Corpo inteiro em três vistas (frente, perfil, costas) e um close do rosto, sobre fundo "
-              f"branco liso. Uma única folha.\n\nEstilo: {ctx.style.style_prompt}")
+              "branco liso. Uma única folha. O acessório marcante aparece em TODAS as vistas. "
+              "Sem nenhum texto: nada de títulos, nomes, rótulos, legendas, códigos de cor ou molduras."
+              f"\n\nEstilo: {ctx.style.style_prompt}")
     if _placeholder_mode(ctx.story):
         im, model, cost = image_provider.placeholder(name.upper(), look.visual_description, (1920, 1080)), "placeholder", 0.0
     else:

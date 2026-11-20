@@ -15,7 +15,7 @@ from studio import costs, events
 from studio.config import settings
 from studio.db import session
 from studio.db.models import Artifact, Job, Story
-from studio.pipeline import repo
+from studio.pipeline import canon, repo
 
 log = logging.getLogger("studio.orchestrator")
 
@@ -151,8 +151,10 @@ def advance(story_id: uuid.UUID) -> list[tuple[str, str]]:
     to_enqueue: list[tuple[str, str]] = []
     published: list[tuple[str, dict]] = []
     with session() as s:
-        story = repo.lock_story(s, story_id)     # SELECT ... FOR UPDATE: um advance por vez
-        while story.status == "running":
+        story = s.scalars(select(Story).where(Story.id == story_id).with_for_update()).first()
+        if story is None:      # história apagada: eventos antigos dela são ignorados
+            return []
+        while story.status == "running":   # FOR UPDATE acima: um advance por vez
             todo = missing_work(s, story)
             if todo and over_budget(s, story, published):
                 break
@@ -217,6 +219,7 @@ def approve(story_id) -> str:
         kind = {"script": "script", "art": "style_bible"}.get(story.stage)
         if kind and (art := repo.current_artifact(s, story_id, kind)):
             art.approved_at = _now()
+        canon.record(s, story)     # capítulo de série: o aprovado vira referência para os próximos
         stage = story.stage
         story.stage, story.status = STAGES[STAGES.index(stage) + 1], "running"
         if story.stage == "done":
@@ -250,8 +253,20 @@ def redo(story_id, owner: str) -> None:
     edição e o render."""
     with session() as s:
         story = repo.lock_story(s, story_id)
-        if story.stage not in ("production", "editing", "rendering", "done"):
-            raise ValueError("Só dá para refazer assets depois do storyboard.")
+        if story.stage == "art" and owner.startswith("ref:"):     # refazer uma ficha antes de aprovar a arte
+            if not repo.invalidate_asset(s, story_id, owner):
+                raise ValueError(f"Não existe asset atual '{owner}'.")
+            story.status, story.status_reason = "running", ""
+            stage_only = True
+        elif story.stage not in ("production", "editing", "rendering", "done"):
+            raise ValueError("Só dá para refazer fichas na arte, ou assets depois do storyboard.")
+        else:
+            stage_only = False
+    if stage_only:
+        events.publish("story.redo.requested", story_id, entity_id=owner)
+        return
+    with session() as s:
+        story = repo.lock_story(s, story_id)
         if owner == "sound":
             repo.invalidate_artifact(s, story_id, "sound_fetch")
             repo.invalidate_artifact(s, story_id, "sound_design")

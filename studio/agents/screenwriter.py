@@ -24,6 +24,7 @@ def client_and_briefing(ctx: RunContext[StudioDeps]) -> str:
     return "\n\n".join(filter(None, [
         ctx.deps.client.as_prompt(),
         ctx.deps.briefing_prompt(),
+        ctx.deps.series_prompt(),
         ctx.deps.concept.as_prompt() if ctx.deps.concept else "",
         ctx.deps.revision_prompt(),
     ]))

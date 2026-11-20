@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from studio import costs, events, storage
 from studio.config import settings
 from studio.db import session
-from studio.db.models import AgentRun, Asset, Client, EventLog, Job, Story
+from studio.db.models import AgentRun, Asset, Client, EventLog, Job, Series, Story
 from studio.pipeline import orchestrator, repo
 from studio.schemas import Briefing, ClientProfile
 
@@ -94,6 +94,9 @@ def status(story: str):
     with session() as s:
         st = s.get(Story, sid)
         typer.echo(f"{st.title or '(sem título)'}  [{str(sid)[:8]}]")
+        if st.series_id:
+            se = s.get(Series, st.series_id)
+            typer.echo(f"Série: {se.title} [{str(se.id)[:8]}] · capítulo {st.chapter}/{se.briefing['chapters']}")
         typer.echo(f"Ideia: {st.briefing['idea']}")
         line = []
         for stage in orchestrator.STAGES:
@@ -248,6 +251,145 @@ def watch(story: str = typer.Argument(None, help="Id da história (vazio = todas
             typer.echo(f"{e.ts:%H:%M:%S}  {e.story_id[:8]}  {e.type:<32} {e.entity_id:<14} {extra[:100]}")
     except KeyboardInterrupt:
         pass
+
+
+# ------------------------------------------------------------------ séries
+
+series_app = typer.Typer(help="Séries: uma bíblia e vários capítulos.", no_args_is_help=True)
+app.add_typer(series_app, name="series")
+
+
+def _find_series(ref: str) -> uuid.UUID:
+    from sqlalchemy import String, cast
+    with session() as s:
+        rows = s.scalars(select(Series.id).where(cast(Series.id, String).like(f"{ref}%"))).all()
+    if len(rows) != 1:
+        raise typer.BadParameter(f"{'Nenhuma' if not rows else 'Mais de uma'} série com id '{ref}'")
+    return rows[0]
+
+
+def _write_bible(series_id: uuid.UUID, feedback: str | None = None) -> None:
+    import asyncio
+    import json
+
+    from studio.agents import series_writer
+    from studio.agents.series_writer import SeriesDeps
+    with session() as s:
+        series = s.get(Series, series_id)
+        client = ClientProfile.model_validate(s.get(Client, series.client_id).profile)
+        b = series.briefing
+        deps = SeriesDeps(client=client, idea=b["idea"], chapters=b["chapters"],
+                          chapter_duration_s=b["duration"], platform=b["platform"], format=b["format"],
+                          notes=b.get("notes", ""), feedback=feedback,
+                          previous=json.dumps(series.bible, ensure_ascii=False) if feedback else None)
+    typer.echo("Escrevendo a bíblia da série (leva ~1 minuto)...")
+    result = asyncio.run(series_writer.run(deps))
+    usage, model = result.usage, result.response.model_name or ""
+    with session() as s:
+        series = s.get(Series, series_id)
+        series.bible = result.output.model_dump(mode="json")
+        series.bible_version += 1
+        series.title = result.output.title
+        series.cost_usd += costs.tokens(model, usage.input_tokens or 0, usage.output_tokens or 0)
+
+
+def _print_bible(series_id: uuid.UUID) -> None:
+    from studio.schemas.series import SeriesBible
+    with session() as s:
+        series = s.get(Series, series_id)
+        bible = SeriesBible.model_validate(series.bible)
+        chapters = {st.chapter: st for st in s.scalars(select(Story).where(Story.series_id == series_id))}
+        typer.echo(f"{bible.as_prompt()}\n")
+        typer.echo(f"Série {str(series_id)[:8]} · bíblia v{series.bible_version} · custo {costs.brl(series.cost_usd)}")
+        canon = series.canon or {}
+        if canon:
+            typer.echo(f"Cânone (herdado pelos próximos capítulos): vozes {canon.get('voices', {})}; "
+                       f"visual fixo de {sorted(canon.get('looks', {}))}"
+                       + ("; estilo fixo" if "style" in canon else ""))
+        for c in bible.chapters:
+            st = chapters.get(c.number)
+            state = f"história {str(st.id)[:8]} ({STAGE_NAMES[st.stage]}, {st.status})" if st else "não iniciado"
+            typer.echo(f"  Capítulo {c.number}: {c.title} — {state}")
+
+
+@series_app.command("new")
+def series_new(
+    idea: Annotated[str, typer.Option("--idea", "-i", help="A ideia da série")],
+    chapters: int = typer.Option(5, help="Número de capítulos"),
+    duration: int = typer.Option(45, help="Duração alvo de cada capítulo, em segundos"),
+    client: str = typer.Option("revisio"),
+    format: str = typer.Option("9:16"),
+    platform: str = typer.Option("instagram"),
+    notes: str = typer.Option(""),
+    images: str = typer.Option("gemini", help="gemini ou placeholder"),
+    budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto por capítulo, em reais"),
+):
+    """Cria uma série e escreve a bíblia (personagens, mundo, arco e resumo dos capítulos)."""
+    client_id = _upsert_client(client)
+    with session() as s:
+        series = Series(client_id=client_id, briefing={"idea": idea, "chapters": chapters, "duration": duration,
+                                                       "format": format, "platform": platform, "notes": notes},
+                        options={"images": images, "budget_brl": budget})
+        s.add(series)
+        s.flush()
+        sid = series.id
+    _write_bible(sid)
+    _print_bible(sid)
+    typer.echo(f"\nRevise: studio series revise {str(sid)[:8]} \"feedback\"   |   "
+               f"Comece: studio series chapter {str(sid)[:8]} 1")
+
+
+@series_app.command("show")
+def series_show(series: str):
+    """Mostra a bíblia e o andamento dos capítulos."""
+    _print_bible(_find_series(series))
+
+
+@series_app.command("revise")
+def series_revise(series: str, feedback: str):
+    """Reescreve a bíblia com o seu feedback (antes de começar os capítulos)."""
+    sid = _find_series(series)
+    _write_bible(sid, feedback)
+    _print_bible(sid)
+
+
+@series_app.command("list")
+def series_list():
+    """Lista as séries."""
+    with session() as s:
+        for se in s.scalars(select(Series).order_by(Series.created_at.desc())):
+            n = s.scalar(select(func.count()).select_from(Story).where(Story.series_id == se.id))
+            typer.echo(f"{str(se.id)[:8]}  {se.title or '(sem bíblia)'}  ·  {n}/{se.briefing['chapters']} capítulos")
+
+
+@series_app.command("chapter")
+def series_chapter(series: str, number: int):
+    """Começa a produção de um capítulo (vira uma história normal, com a bíblia como contexto)."""
+    from studio.schemas.series import SeriesBible
+    sid = _find_series(series)
+    with session() as s:
+        se = s.get(Series, sid)
+        if not se.bible:
+            raise typer.BadParameter("A série ainda não tem bíblia")
+        if s.scalar(select(Story.id).where(Story.series_id == sid, Story.chapter == number)):
+            raise typer.BadParameter(f"O capítulo {number} já existe")
+        bible = SeriesBible.model_validate(se.bible)
+        outline = bible.chapter(number)
+        b = se.briefing
+        briefing = Briefing(idea=f"Capítulo {number} de {len(bible.chapters)} da série \"{bible.title}\": "
+                                 f"{outline.title}. {outline.summary}",
+                            platform=b["platform"], format=b["format"], target_duration_s=b["duration"],
+                            notes=b.get("notes", ""))
+        story = Story(client_id=se.client_id, briefing=briefing.model_dump(mode="json"),
+                      options={**se.options, "review": True}, stage="concept", status="running",
+                      series_id=sid, chapter=number)
+        se.approved = True
+        s.add(story)
+        s.flush()
+        story_id = story.id
+    events.publish("story.created", story_id, series=str(sid), chapter=number)
+    typer.echo(f"Capítulo {number} ({outline.title}) começou: história {str(story_id)[:8]}. "
+               f"Acompanhe: uv run studio watch {str(story_id)[:8]}")
 
 
 # ------------------------------------------------------------------ biblioteca de sons

@@ -32,6 +32,19 @@ uv run studio status <id>     # etapa, jobs, versões, tokens, caminho do vídeo
 
 `<id>` aceita os 8 primeiros caracteres. Use `--images placeholder` para testar sem gastar com imagens.
 
+## Séries (vários capítulos)
+
+```bash
+uv run studio series new --idea "sua ideia" --chapters 5 --duration 45   # escreve a bíblia da série
+uv run studio series show <série>                                         # bíblia e andamento
+uv run studio series revise <série> "feedback"                            # nova versão da bíblia
+uv run studio series chapter <série> 1                                    # começa o capítulo 1
+```
+
+A **bíblia da série** (agente Roteirista da Série) fixa personagens (visual e voz), mundo, tom, direção visual, arco da temporada e o resumo de cada capítulo. Cada capítulo vira uma história normal, com aprovações, revisor, custo e orçamento próprios, e todos os agentes recebem a bíblia mais o resumo do capítulo como contexto.
+
+O que você **aprova** num capítulo vira o **cânone** da série. Ao aprovar o roteiro, as vozes ficam fixas; ao aprovar a arte, ficam fixos o estilo, o visual e a ficha de referência de cada personagem. Os capítulos seguintes herdam tudo isso sem custo, e só personagens novos passam pelos agentes. O cânone aparece em `studio series show`.
+
 ## Pipeline
 
 ```
@@ -66,6 +79,7 @@ Nada é sobrescrito: cada artefato e cada asset ganha uma nova versão no Postgr
 | Escalação de vozes | `studio/agents/casting.py` | `Casting` |
 | Revisor (QA, multimodal) | `studio/agents/reviewer.py` | `ShotReview` |
 | Sonoplasta | `studio/agents/sound_designer.py` | `SoundDesign` |
+| Roteirista da Série | `studio/agents/series_writer.py` | `SeriesBible` |
 
 ## Sons (efeitos e trilha)
 
