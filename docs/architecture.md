@@ -1,0 +1,413 @@
+# Revisio Studio — Arquitetura
+
+> Estúdio agêntico para criar histórias em vídeo (formato **animatic**) para Instagram e YouTube.
+> Primeiro cliente: **Revisio**. O estúdio é genérico: cada cliente traz o seu perfil de marca.
+
+Status: **Fases 0 e 1 implementadas** (síncronas, sem banco nem filas). Ver [README](../README.md).
+
+Notas da implementação (novembro de 2026):
+- Texto: `gemini-4-hydrogen` com `FallbackModel` para `gemini-3.8-flash`. O `gemini-2.5-pro` não está disponível para chaves novas.
+- Voz: `gemini-3.8-flash-tts` via **Interactions API** (`client.interactions.create`). A emoção vai em `speech_metadata.style`, separada do texto, e o texto aceita tags como `<sigh>` e `<laugh>`. Ritmo medido: ~2,0 palavras/s em PT-BR.
+- Imagem: o plano gratuito tem cota **0** para modelos de imagem, então é preciso faturamento ativo. Sem ele, a Fase 1 roda com `--images placeholder`.
+- Música e SFX ainda são placeholders sintetizados pelo ffmpeg (sem Lyria/biblioteca de SFX).
+
+---
+
+## 1. Objetivo
+
+A partir de um briefing curto, produzir um vídeo animatic pronto para publicar:
+
+- imagens estáticas que se sucedem, com **efeitos de câmera** (zoom, pan, Ken Burns, shake);
+- **voz do narrador** e **vozes dos personagens**;
+- **trilha sonora** e **efeitos sonoros**;
+- **legendas** queimadas no vídeo (importante para Reels/Shorts);
+- formatos: **9:16** (Reels, Shorts, TikTok) e **16:9** (YouTube).
+
+Tudo isso com **checkpoints humanos** nos pontos criativos importantes.
+
+---
+
+## 2. Princípios de design
+
+1. **Nem tudo é agente.** Agente = LLM + instruções + ferramentas + saída estruturada. Ele só entra onde há decisão criativa ou julgamento. Gerar imagem a partir de um prompt pronto, sintetizar uma voz ou renderizar o vídeo são **tasks determinísticas**.
+2. **O LLM planeja e o código executa.** Os agentes produzem **artefatos estruturados** (modelos Pydantic validados): roteiro, storyboard, timeline. A execução (render ffmpeg) é código comum e reprodutível.
+3. **Os agentes se comunicam pelos artefatos (padrão blackboard).** Nenhum agente chama outro diretamente. Cada um lê o estado da história no Postgres, produz o seu artefato e salva. Um **orquestrador** decide o próximo passo.
+4. **O Postgres é a fonte da verdade; o Redis Streams transporta os eventos.** Os eventos ficam guardados e são confirmados (`XACK`), mas qualquer componente também consegue reconstruir o estado lendo o banco.
+5. **O áudio dita o tempo.** As vozes são geradas antes de fechar a timeline; a duração real de cada fala define quanto tempo cada imagem fica na tela.
+6. **Tudo é versionado e refazível em partes.** "Refazer o shot 7" não pode exigir refazer a história inteira.
+7. **Provedores atrás de interfaces.** Gemini hoje; trocar o modelo de imagem ou de TTS amanhã não deve afetar os agentes.
+
+---
+
+## 3. Visão geral dos componentes
+
+```
+                ┌─────────────────────────────────────────────┐
+                │            CLI  /  (futuro) UI web           │
+                │   briefing · aprovações · acompanhar status  │
+                └───────────────┬───────────────▲──────────────┘
+                                │ comandos       │ eventos (SSE/WebSocket)
+                                ▼                │
+┌──────────────┐        ┌───────────────┐   ┌────┴──────────┐
+│  PostgreSQL  │◄──────►│ Orquestrador  │◄──│ Redis Streams │◄──┐
+│ (estado,     │        │ (máquina de   │   │  (eventos)    │   │
+│  artefatos,  │        │  estados)     │   └───────────────┘   │ publica
+│  runs, custo)│        └──────┬────────┘                       │
+└──────▲───────┘               │ enfileira                      │
+       │                       ▼                                │
+       │               ┌───────────────┐                        │
+       │               │ Redis (broker)│                        │
+       │               └──────┬────────┘                        │
+       │                      ▼                                 │
+       │        ┌──────────────────────────────┐                │
+       └────────│   Workers Dramatiq           │────────────────┘
+                │  · agentes Pydantic AI       │
+                │  · geração de imagem / TTS   │──────► Gemini API
+                │  · render ffmpeg             │        (texto, Nano Banana, TTS, Lyria)
+                └──────────────┬───────────────┘
+                               ▼
+                   ┌──────────────────────┐
+                   │ Storage de arquivos  │  local (./data) → MinIO/S3 depois
+                   │ imagens, áudios, mp4 │
+                   └──────────────────────┘
+```
+
+| Componente | Responsabilidade |
+|---|---|
+| **PostgreSQL** | Estado das histórias, artefatos (JSONB), assets (só metadados e caminho), execuções de agentes, custos, log de eventos |
+| **Redis — broker do Dramatiq** | Fila de trabalho confiável: retry, timeout, prioridade, rate-limit por provedor |
+| **Redis — Streams** | Log de eventos persistente (`studio.events`). Cada consumidor (orquestrador, logger, UI) tem o seu **consumer group**, lê do ponto onde parou e confirma com `XACK` |
+| **Workers Dramatiq** | Executam agentes e tasks. Escalam horizontalmente; filas separadas por tipo de trabalho |
+| **Orquestrador** | Máquina de estados: dado o estado de uma história, decide e enfileira o próximo passo |
+| **Storage** | Binários. Começa numa pasta local, com caminho relativo salvo no banco; migra para MinIO/S3 sem mudar o resto |
+| **Gemini API** | Texto/raciocínio (Gemini Pro/Flash), imagem (Nano Banana), voz (Gemini TTS, multi-speaker), música (Lyria) |
+
+---
+
+## 4. Agentes e tasks
+
+### 4.1 Agentes (Pydantic AI, com julgamento criativo)
+
+| Agente | Entrada | Saída (`output_type`) | Modelo sugerido |
+|---|---|---|---|
+| **Showrunner** | briefing + perfil do cliente | `StoryConcept` (premissa, tom, público, formato, duração-alvo, gancho) | Pro |
+| **Roteirista** | `StoryConcept` + personagens | `Script` (cenas, falas, narração, indicações de emoção) | Pro |
+| **Diretor de Arte** | `Script` + perfil do cliente | `StyleBible` + `CharacterSheet[]` (descrição visual, prompts de referência, voz) | Pro |
+| **Storyboarder** | `Script` + `StyleBible` | `Storyboard` (shots: enquadramento, prompt de imagem, câmera, SFX, falas do shot) | Pro |
+| **Escalação** | personagens + catálogo de vozes do TTS | `Casting` (uma voz distinta por personagem e narrador) | Pro |
+| **Revisor (QA)** | shot + imagem gerada + fichas dos personagens | `ShotReview` (aprovado? problemas, prompt corrigido) | Pro (multimodal) |
+| **Editor** | `Storyboard` + durações reais dos áudios | `Timeline` (clips, transições, trilhas de áudio, legendas) | Flash/Pro |
+
+Os modelos ficam em **configuração**, nunca hardcoded: os nomes mudam com frequência.
+
+### 4.2 Tasks determinísticas (sem LLM "pensante")
+
+| Task | O que faz |
+|---|---|
+| `generate_character_reference` | Gera as imagens de referência de um personagem (Nano Banana) |
+| `generate_shot_image` | Gera a imagem de um shot passando as **imagens de referência** dos personagens presentes |
+| `synthesize_line` | Gera o áudio de uma fala/narração (Gemini TTS) e mede a duração |
+| `generate_music` | Trilha de fundo (Lyria) |
+| `fetch_sfx` | Busca o SFX numa biblioteca local/licenciada (o Gemini não é forte em SFX) |
+| `render_video` | `Timeline` → ffmpeg → `.mp4` + `.srt` |
+
+### 4.3 Esqueleto de um agente
+
+```python
+from dataclasses import dataclass
+from pydantic_ai import Agent, RunContext
+
+@dataclass
+class StudioDeps:
+    db: AsyncSession
+    story_id: UUID
+    client_profile: ClientProfile
+
+storyboarder = Agent(
+    model=settings.models.creative,          # ex.: "google-gla:gemini-<pro>"
+    deps_type=StudioDeps,
+    output_type=Storyboard,                  # saída validada pelo Pydantic
+    instructions=load_prompt("storyboarder.md"),
+)
+
+@storyboarder.instructions
+def brand_rules(ctx: RunContext[StudioDeps]) -> str:
+    return ctx.deps.client_profile.as_prompt()
+
+@storyboarder.tool
+async def get_character(ctx: RunContext[StudioDeps], name: str) -> CharacterSheet:
+    """Retorna a ficha visual de um personagem da história."""
+    return await repo.get_character(ctx.deps.db, ctx.deps.story_id, name)
+```
+
+Os prompts ficam em arquivos `.md` versionados em `studio/prompts/`, não em strings no código.
+
+---
+
+## 5. Pipeline e máquina de estados
+
+```
+DRAFT
+  └─► CONCEPT_GENERATING ─► CONCEPT_READY
+        └─► SCRIPT_GENERATING ─► SCRIPT_REVIEW ⏸ (humano aprova / pede ajuste)
+              └─► ART_GENERATING ─► ART_REVIEW ⏸ (aprovar visual dos personagens)
+                    └─► STORYBOARD_GENERATING ─► STORYBOARD_READY
+                          └─► PRODUCING  (paralelo: imagens + vozes + música + SFX)
+                                └─► QA  (Revisor; shots reprovados voltam para PRODUCING)
+                                      └─► EDITING ─► RENDERING ─► FINAL_REVIEW ⏸
+                                                                    └─► DONE
+Qualquer estado ─► FAILED (com motivo; pode ser retomado)
+```
+
+Regras do orquestrador:
+
+- Ele é **reativo e idempotente**: recebe um evento (ou roda numa varredura periódica), lê o estado no Postgres e enfileira o que falta. Rodar duas vezes não duplica trabalho.
+- Em `PRODUCING`, enfileira um **grupo** Dramatiq com uma task por shot e por fala; a etapa termina quando todos os assets obrigatórios estão `ready`.
+- O loop do QA tem **limite de tentativas** por shot (ex.: 3). Depois disso, vai para revisão humana.
+- Os checkpoints (⏸) só avançam com um comando explícito do usuário (`studio approve <story> script`).
+- Um feedback humano ("deixa o final mais engraçado") vira input do agente da etapa e gera uma **nova versão** do artefato.
+
+---
+
+## 6. Eventos (Redis Streams)
+
+### 6.1 Por que Streams e não pub/sub
+
+O pub/sub é *fire-and-forget*: se o consumidor estiver fora do ar, o evento se perde. Os Streams guardam os eventos num log, permitem que cada consumidor continue de onde parou, exigem confirmação (`XACK`) e reentregam o que não foi confirmado. Como o Redis já está na stack por causa do Dramatiq, isso não acrescenta nenhum serviço novo.
+
+### 6.2 Stream e consumer groups
+
+Um stream principal por ambiente, `studio.events`. Cada grupo recebe **todos** os eventos; dentro de um grupo, os eventos são **divididos** entre os consumidores (escala horizontal).
+
+```
+stream: studio.events   (MAXLEN ~100k, aparado aproximadamente)
+  ├── grupo "orchestrator"  → avalia o estado e enfileira o próximo passo (precisa de garantia)
+  ├── grupo "event-logger"  → grava cada evento em event_log (Postgres)
+  └── grupo "ui"            → repassa para a CLI/UI via SSE/WebSocket
+```
+
+```python
+# publicar (helper em studio/events/)
+r.xadd("studio.events", event.to_fields(), maxlen=100_000, approximate=True)
+
+# consumir
+msgs = r.xreadgroup("orchestrator", consumer_name, {"studio.events": ">"},
+                    count=50, block=5000)
+for stream, entries in msgs:
+    for msg_id, fields in entries:
+        handle(Event.from_fields(fields))   # handlers idempotentes
+        r.xack("studio.events", "orchestrator", msg_id)
+```
+
+Regras:
+
+- **Handlers idempotentes:** a entrega é *at-least-once*, então o mesmo evento pode chegar duas vezes. O `id` do evento serve para deduplicar.
+- **Reivindicar pendentes:** cada consumidor roda `XAUTOCLAIM` periodicamente para assumir mensagens que ficaram sem `XACK` por mais de N segundos (um consumidor que caiu no meio do processamento).
+- **Dead letter:** depois de N reentregas (contador da `XPENDING`), o evento vai para `studio.events.dlq` e é registrado como erro.
+- **Retenção:** `MAXLEN` aproximado no `XADD`. O histórico completo fica no `event_log` do Postgres.
+- **UI por história:** o grupo `ui` filtra por `story_id`; não é preciso um stream por história.
+
+### 6.3 Formato do evento
+
+```json
+{
+  "id": "evt_01J...",
+  "type": "shot.image.completed",
+  "story_id": "…",
+  "entity_id": "shot_…",
+  "payload": { "asset_id": "…", "version": 2 },
+  "ts": "2026-11-19T14:03:00Z"
+}
+```
+
+Convenção: `<entidade>.<ação>.<started|completed|failed>`, além de `story.stage.changed` e `story.awaiting_approval`.
+
+Exemplos: `script.generation.completed`, `shot.image.failed`, `line.audio.completed`, `video.render.completed`.
+
+No stream, os campos são planos (`type`, `story_id`, `entity_id`, `ts`) e `payload` vai serializado como JSON.
+
+### 6.4 Evolução: outbox no Postgres
+
+Hoje existe uma pequena janela entre "gravei o estado no banco" e "publiquei o evento" (o processo pode cair entre os dois). Como o orquestrador também faz uma varredura periódica do estado, isso não trava nenhuma história. Se um dia for preciso garantia total, adota-se o **padrão outbox**: o evento é gravado numa tabela `outbox` na mesma transação da mudança de estado, e um *relay* publica no stream e marca como enviado.
+
+---
+
+## 7. Modelo de dados (PostgreSQL)
+
+```
+client            id, name, brand_profile JSONB (tom, público, paleta, proibições, CTA)
+story             id, client_id, title, briefing, format (9:16|16:9), target_duration_s,
+                  stage, status, created_at
+artifact          id, story_id, kind (concept|script|style_bible|storyboard|timeline),
+                  version, data JSONB, approved_at, feedback
+character         id, story_id, name, description, voice_config JSONB
+scene             id, story_id, order, summary
+shot              id, scene_id, order, spec JSONB (prompt, câmera, duração, sfx), status
+line              id, scene_id, shot_id?, speaker (narrator|character_id), text, emotion
+asset             id, story_id, owner_type, owner_id, kind (image|audio|music|sfx|video|srt),
+                  path, version, status, meta JSONB (duração, dimensões), is_current
+agent_run         id, story_id, agent, model, input JSONB, output JSONB,
+                  input_tokens, output_tokens, cost_usd, duration_ms, error
+event_log         id, type, story_id, entity_id, payload JSONB, ts
+```
+
+Notas:
+
+- Os artefatos são **versionados** (`artifact.version`, `asset.version` + `is_current`). Nada é sobrescrito.
+- O `JSONB` guarda os modelos Pydantic serializados; colunas "de verdade" só para o que se consulta ou filtra.
+- O `agent_run` registra **custo por chamada**, o que permite calcular quanto custa cada vídeo.
+- Migrations com **Alembic**; acesso via **SQLAlchemy 2 (async)** ou SQLModel.
+
+---
+
+## 8. Schemas principais (Pydantic)
+
+```python
+class CameraMove(BaseModel):
+    type: Literal["static", "zoom_in", "zoom_out", "pan_left", "pan_right",
+                  "ken_burns", "shake"]
+    intensity: float = Field(0.1, ge=0, le=1)
+
+class ShotSpec(BaseModel):
+    order: int
+    framing: Literal["wide", "medium", "close_up", "extreme_close_up", "over_shoulder"]
+    characters: list[str]               # nomes → busca as imagens de referência
+    image_prompt: str
+    camera: CameraMove
+    line_ids: list[str] = []            # falas que tocam durante o shot
+    sfx: list[str] = []                 # ex.: "porta rangendo", "notificação de celular"
+    min_duration_s: float = 1.5
+
+class Storyboard(BaseModel):
+    format: Literal["9:16", "16:9"]
+    shots: list[ShotSpec]
+
+class TimelineClip(BaseModel):
+    shot_id: str
+    image_path: str
+    start_s: float
+    duration_s: float
+    camera: CameraMove
+    transition_in: Literal["cut", "fade", "dissolve"] = "cut"
+
+class AudioTrackItem(BaseModel):
+    path: str
+    start_s: float
+    volume: float = 1.0
+    kind: Literal["voice", "music", "sfx"]
+
+class Timeline(BaseModel):
+    width: int
+    height: int
+    fps: int = 30
+    clips: list[TimelineClip]
+    audio: list[AudioTrackItem]
+    subtitles: list[tuple[float, float, str]]   # (início, fim, texto)
+```
+
+A `Timeline` é o contrato entre o mundo do LLM e o render. O render **nunca** chama um LLM.
+
+---
+
+## 9. Consistência visual
+
+É o maior desafio do animatic com IA. Estratégia:
+
+1. O **Diretor de Arte** define uma `StyleBible`: estilo, paleta, iluminação e um "sufixo de estilo" fixo, adicionado a todo prompt.
+2. Cada personagem ganha uma **ficha visual** e 1–3 **imagens de referência** aprovadas pelo humano.
+3. Toda geração de shot envia ao Nano Banana as imagens de referência dos personagens presentes, mais o sufixo de estilo.
+4. O **Revisor** compara a imagem do shot com as referências e reprova as divergências.
+
+---
+
+## 10. Áudio
+
+- **Vozes:** Gemini TTS. Cada personagem tem um `voice_config` (voz, estilo, ritmo); o narrador também. As falas são geradas uma a uma, para permitir refazer só uma e medir a duração exata.
+- **Música:** Lyria, ou uma biblioteca licenciada. Com *ducking* (volume baixa quando há fala), aplicado no render.
+- **SFX:** biblioteca local/licenciada indexada por tags; o Storyboarder pede o SFX por descrição e a task escolhe o melhor match.
+- **Legendas:** geradas a partir do texto das falas + tempos da timeline (não precisa de transcrição).
+
+---
+
+## 11. Render
+
+- **ffmpeg**, chamado a partir de Python (filtros `zoompan`, `xfade`, `amix`, `sidechaincompress` para ducking, `subtitles`).
+- Opção mais simples para começar: **MoviePy**; migrar para ffmpeg puro se a performance for um problema.
+- Entrada: `Timeline` JSON. Saída: `.mp4` (H.264/AAC) + `.srt`.
+- O render é determinístico: a mesma timeline sempre gera o mesmo vídeo.
+
+---
+
+## 12. Filas Dramatiq
+
+| Fila | Conteúdo | Concorrência |
+|---|---|---|
+| `agents` | Execução dos agentes Pydantic AI | baixa/média |
+| `media.image` | Geração de imagem | limitada pelo rate-limit da API |
+| `media.audio` | TTS, música | limitada pelo rate-limit da API |
+| `render` | ffmpeg | 1–2 por máquina (CPU pesado) |
+| `orchestrator` | Avaliar o estado e enfileirar próximos passos | 1 |
+
+Middlewares: `Retries` (com backoff para erros 429/5xx), `TimeLimit`, `Callbacks` (publicar `*.completed`/`*.failed`) e um middleware próprio que grava `agent_run` e o custo.
+
+---
+
+## 13. Observabilidade e custo
+
+- **Logfire** (integração nativa com o Pydantic AI): mostra cada prompt, resposta, chamada de ferramenta, tokens e latência. Essencial para aprender e ajustar os prompts.
+- Tabela `agent_run` + uma view `story_cost` que soma o custo por história.
+- `event_log` para reconstruir "o que aconteceu" com uma história.
+
+---
+
+## 14. Estrutura de pastas
+
+```
+revisio-studio/
+├── docs/
+│   └── architecture.md
+├── studio/
+│   ├── agents/          # um arquivo por agente
+│   ├── prompts/         # prompts .md versionados
+│   ├── schemas/         # modelos Pydantic (StoryConcept, Script, Storyboard, Timeline...)
+│   ├── orchestrator/    # máquina de estados
+│   ├── tasks/           # actors Dramatiq
+│   ├── providers/       # wrappers Gemini: text, image, tts, music (interfaces trocáveis)
+│   ├── render/          # Timeline → ffmpeg
+│   ├── events/          # Redis Streams: publish, consumer groups, tipos de evento
+│   ├── storage/         # local / S3
+│   ├── db/              # modelos, repositórios, migrations (Alembic)
+│   └── config.py        # pydantic-settings: chaves, nomes de modelos, limites
+├── assets/sfx/          # biblioteca de efeitos sonoros
+├── data/                # storage local (gitignored)
+├── tests/
+├── cli.py               # typer: new, status, approve, retry-shot, render
+├── docker-compose.yml   # postgres, redis, (minio), worker
+└── pyproject.toml       # uv
+```
+
+---
+
+## 15. Roadmap de construção
+
+| Fase | Entrega | Aprendizado principal |
+|---|---|---|
+| **0. Protótipo** | Script único: Showrunner → Roteirista → Storyboarder, salvando JSON | Pydantic AI, saída estruturada, escrita de prompts |
+| **1. Primeiro animatic** | + imagens (Nano Banana) + TTS + render MoviePy/ffmpeg, tudo síncrono | Consistência visual, sincronizar áudio e imagem |
+| **2. Persistência** | Postgres, versionamento, checkpoints via CLI | Modelagem, refazer partes |
+| **3. Distribuído** | Dramatiq + Redis, eventos via Redis Streams, orquestrador | Paralelismo, retry, idempotência |
+| **4. Qualidade** | Agente Revisor, loop de correção, custo por vídeo, Logfire | Avaliação de saída de IA |
+| **5. Interface** | UI web para aprovar etapas e ver progresso em tempo real | — |
+
+A infra distribuída fica de propósito para a fase 3: o que mais exige iteração no começo é a **qualidade criativa** (prompts, estilo, ritmo), não a fila.
+
+---
+
+## 16. Decisões em aberto
+
+- [ ] Fonte de SFX: biblioteca própria, banco gratuito (licença!) ou outro provedor de IA.
+- [ ] Idioma e sotaque das vozes; o Gemini TTS atende bem o PT-BR para todos os personagens?
+- [ ] Usar o Veo para shots pontuais com movimento real, ou manter animatic puro?
+- [ ] Publicação automática no Instagram/YouTube, ou só exportar o arquivo?
+- [ ] Formato do perfil de marca da Revisio (tom, público, CTA, o que nunca dizer).
+- [ ] Orçamento por vídeo, para definir limites de retry e escolha de modelos.

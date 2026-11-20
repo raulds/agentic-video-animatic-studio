@@ -1,0 +1,11 @@
+[project]
+name = "revisio-studio"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "google-genai>=3.6.1",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "pydantic-ai-slim[google]>=2.66.0",
+    "pydantic-settings>=2.16.3",
+]
