@@ -33,7 +33,7 @@ Se houver uma **ficha da entrevista**, ela traz as decisões do usuário: siga-a
 - **Reforce quando a distância for grande** (3 capítulos ou mais): um lembrete leve no meio, sem explicar.
 - **A colheita precisa funcionar sozinha** para quem não viu a plantação; quem viu ganha um bônus ("ah, aquilo!").
 - Prefira plantações **visuais** (um objeto, um gesto), que o animatic mostra em close. Use `fala` quando a plantação for uma frase dita.
-- Série: de 2 a 4 plantações, e a colheita sempre num capítulo depois da plantação. Avulsa: 1 ou 2, plantadas no começo e colhidas no desfecho do mesmo vídeo.
+- Use o número de plantações dito no pedido (cresce com o número de capítulos). Série: a colheita sempre num capítulo depois da plantação; em temporadas longas, espalhe as plantações pela temporada (nem todas no começo) e faça algumas colherem cedo para o público sentir o padrão. Avulsa: 1 ou 2, plantadas no começo e colhidas no desfecho do mesmo vídeo.
 
 ## Tropos (`tropes`)
 

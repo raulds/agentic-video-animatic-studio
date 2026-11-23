@@ -1,5 +1,5 @@
 import { Copy, RotateCcw } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import type { Schemas } from '../../api/client'
 import { useArtifact, useAssets, useAssetVersions, useRedo } from '../../api/hooks'
@@ -8,6 +8,7 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Dialog, DialogContent } from '../../components/ui/dialog'
+import { Textarea } from '../../components/ui/form'
 import { cn } from '../../lib/utils'
 import { aspectClass, canRedoAsset, reviewOf, type Detail } from './common'
 
@@ -71,6 +72,7 @@ function ShotDialog({ story, shot, lines, reviewed, onClose }: {
   const owner = `shot:${shot.number}`
   const versions = useAssetVersions(ref, owner)
   const redo = useRedo(ref)
+  const [instruction, setInstruction] = useState('')
   const current = versions.data?.find((v) => v.is_current) ?? versions.data?.[0]
   const review = reviewOf(current?.meta)
   const prompt = (current?.meta.prompt as string | undefined) ?? shot.image_prompt
@@ -83,13 +85,24 @@ function ShotDialog({ story, shot, lines, reviewed, onClose }: {
             {current ? <img src={current.url} alt="" className={cn('w-full rounded-md bg-zinc-100 object-contain', aspectClass(story.briefing.format))} /> : null}
             <div className="mt-3 flex flex-wrap gap-2">
               {canRedoAsset(story.stage) ? (
-                <Button size="sm" disabled={redo.isPending} onClick={() => redo.mutate(owner, { onSuccess: onClose })}><RotateCcw /> Refazer imagem</Button>
+                <Button size="sm" variant="outline" disabled={redo.isPending} onClick={() => redo.mutate(owner, { onSuccess: onClose })}><RotateCcw /> Refazer imagem</Button>
               ) : <p className="text-xs text-zinc-500">Refazer fica disponível depois do storyboard.</p>}
               <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(prompt).then(() => toast.success('Prompt copiado'))}><Copy /> Copiar prompt</Button>
             </div>
+            {canRedoAsset(story.stage) ? (
+              <form className="mt-3 space-y-2" onSubmit={(e: FormEvent) => {
+                e.preventDefault()
+                redo.mutate({ owner, instruction }, { onSuccess: onClose })
+              }}>
+                <Textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} required minLength={3}
+                  aria-label="O que mudar nesta imagem?" placeholder="O que mudar nesta imagem? Ex.: a Ana sorrindo, com a caneta na mão" className="min-h-16" />
+                <Button size="sm" type="submit" disabled={redo.isPending}><RotateCcw /> Refazer com instrução</Button>
+                {current?.meta.instruction ? <p className="text-xs text-zinc-500">Instrução atual: {String(current.meta.instruction)}</p> : null}
+              </form>
+            ) : null}
           </div>
           <div className="space-y-3 text-sm">
-            <div><p className="font-medium">Descrição pedida</p><p className="text-zinc-700">{(current?.meta.image_prompt as string | undefined) ?? shot.image_prompt}</p></div>
+            <div><p className="font-medium">Descrição pedida</p><p className="whitespace-pre-line text-zinc-700">{(current?.meta.image_prompt as string | undefined) ?? shot.image_prompt}</p></div>
             {shot.line_ids.length ? (
               <div><p className="font-medium">Falas</p>
                 {shot.line_ids.map((id) => <p key={id} className="text-zinc-700"><b>{lines[id]?.speaker}:</b> {lines[id]?.text}</p>)}</div>
@@ -108,6 +121,7 @@ function ShotDialog({ story, shot, lines, reviewed, onClose }: {
                   <a key={v.version} href={v.url} target="_blank" rel="noreferrer" className="space-y-1 text-xs">
                     <img src={v.url} alt="" className={cn('w-full rounded bg-zinc-100 object-cover', aspectClass(story.briefing.format), !v.is_current && 'opacity-60')} />
                     <span className="flex flex-wrap items-center gap-1">v{v.version} <Verdict meta={v.meta} reviewed={reviewed} /></span>
+                    {v.meta.instruction ? <span className="block text-zinc-500" title={String(v.meta.instruction)}>com instrução</span> : null}
                   </a>
                 ))}
               </div>

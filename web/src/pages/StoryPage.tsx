@@ -1,8 +1,11 @@
+import { Archive, ArchiveRestore } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { useStory } from '../api/hooks'
+import { useArchiveStory, useStory } from '../api/hooks'
 import { StageStepper } from '../components/StageStepper'
 import { ErrorState, Loading } from '../components/States'
 import { StatusBadge } from '../components/StatusBadge'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
 import { Progress } from '../components/ui/progress'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { formatBRL } from '../lib/utils'
@@ -25,6 +28,7 @@ export function StoryPage() {
   const { ref = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const { data: story, isLoading, error } = useStory(ref)
+  const archive = useArchiveStory(ref)
   if (isLoading) return <Loading />
   if (error || !story) return <ErrorState error={error} />
 
@@ -58,6 +62,12 @@ export function StoryPage() {
         <div className="mt-1 flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold">{story.title}</h1>
           <StatusBadge status={story.status} reason={story.status_reason} />
+          {story.archived ? <Badge tone="outline">arquivada</Badge> : null}
+          <Button size="sm" variant="ghost" className="ml-auto" disabled={archive.isPending || story.status === 'running'}
+            title={story.status === 'running' ? 'Espere a etapa terminar para arquivar' : story.archived ? 'Volta para o Painel e a lista' : 'Some do Painel e da lista (nada é apagado)'}
+            onClick={() => archive.mutate(!story.archived)}>
+            {story.archived ? <><ArchiveRestore /> Desarquivar</> : <><Archive /> Arquivar</>}
+          </Button>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-4">

@@ -2,6 +2,7 @@ import { Lock, Play } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { SeriesBible, SeriesDetail } from '../../api/client'
+import { formatBRL } from '../../lib/utils'
 import { useStartChapter } from '../../api/hooks'
 import { StatusBadge } from '../../components/StatusBadge'
 import { Button } from '../../components/ui/button'
@@ -59,9 +60,13 @@ export function ChaptersTab({ series, bible }: { series: SeriesDetail; bible: Se
                   <Link className="text-sm text-indigo-700 hover:underline" to={`/historias/${story.short_id}`}>Abrir</Link>
                 </>
               ) : isNext && series.approved && !artPending ? (
-                <Button size="sm" disabled={start.isPending} onClick={() => begin(c.number)}><Play /> Começar capítulo {c.number}</Button>
+                <>
+                  <CostHint estimate={series.cost_estimate} />
+                  <Button size="sm" disabled={start.isPending} onClick={() => begin(c.number)}><Play /> Começar capítulo {c.number}</Button>
+                </>
               ) : isNext && series.approved && artPending ? (
                 <>
+                  <CostHint estimate={series.cost_estimate} />
                   <Button size="sm" disabled title={`A arte do capítulo ${nextNumber - 1} ainda não foi aprovada`}><Play /> Começar capítulo {c.number}</Button>
                   <Button size="sm" variant="ghost" disabled={start.isPending} onClick={() => {
                     const ok = window.confirm(`A arte do capítulo ${nextNumber - 1} ainda não foi aprovada, então o visual dos personagens não será herdado neste capítulo. Começar mesmo assim?`)
@@ -74,5 +79,19 @@ export function ChaptersTab({ series, bible }: { series: SeriesDetail; bible: Se
         )
       })}
     </div>
+  )
+}
+
+/** Previsão pela média dos capítulos prontos (o custo real, com refações), ao lado de Começar. */
+function CostHint({ estimate }: { estimate: SeriesDetail['cost_estimate'] }) {
+  if (estimate.per_chapter_brl === null) {
+    return <span className="text-xs text-zinc-500" title="A previsão aparece quando houver um capítulo pronto">teto {formatBRL(estimate.budget_brl)}</span>
+  }
+  const range = estimate.based_on > 1 && estimate.low_brl !== null && estimate.high_brl !== null
+    ? ` (de ${formatBRL(estimate.low_brl)} a ${formatBRL(estimate.high_brl)})` : ''
+  return (
+    <span className="text-xs text-zinc-600" title={`Média de ${estimate.based_on} capítulo(s) pronto(s)${range}. Teto por capítulo: ${formatBRL(estimate.budget_brl)}.`}>
+      ~{formatBRL(estimate.per_chapter_brl)} previstos
+    </span>
   )
 }

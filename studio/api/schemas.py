@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from studio.schemas import ClientProfile
 from studio.schemas.interview import StorySheet
 from studio.schemas.series import SeriesBible
 
@@ -43,6 +44,7 @@ class StorySummary(BaseModel):
     next_step: str
     series: SeriesRef | None
     client: str
+    archived: bool = Field(description="Arquivada (ela ou a série dela): fora do Painel")
     cost_brl: float
     created_at: datetime
     updated_at: datetime
@@ -182,6 +184,8 @@ class SoundOut(BaseModel):
     author: str
     source_url: str
     needs_credit: bool
+    source: str = Field(description="manual, freesound ou synth")
+    created_at: datetime
 
 
 # ------------------------------------------------------------------ séries
@@ -202,6 +206,7 @@ class SeriesSummary(BaseModel):
     bible_version: int
     bible_status: Literal["idle", "writing", "failed"]
     approved: bool
+    archived: bool
     cost_brl: float
     next_step: str
     created_at: datetime
@@ -215,11 +220,31 @@ class SetupUseOut(BaseModel):
     how: str
 
 
+class ProposalOut(BaseModel):
+    chapter: int = Field(description="O roteiro aprovado que motivou a proposta")
+    base_version: int
+    created_at: datetime
+    stale: bool = Field(description="A bíblia mudou depois da proposta: aceitar é recusado")
+    diff: list["DiffEntry"]
+
+
+class CostEstimate(BaseModel):
+    per_chapter_brl: float | None = Field(description="Média dos capítulos prontos (None: nenhum pronto ainda)")
+    based_on: int
+    low_brl: float | None
+    high_brl: float | None
+    budget_brl: float = Field(description="Teto de cada capítulo")
+
+
 class SeriesDetail(SeriesSummary):
     logline: str
     bible: SeriesBible | None
     bible_markdown: str
     bible_error: str
+    job_kind: Literal["bible", "proposal"] = Field(description="O último trabalho do Roteirista da Série")
+    proposal: ProposalOut | None = Field(description="Proposta de ajuste do arco esperando Aceitar/Descartar")
+    replan_chapter: int | None = Field(description="Capítulo com roteiro aprovado que ainda pode gerar proposta")
+    cost_estimate: CostEstimate
     briefing: dict
     interview_short_id: str | None
     locked_chapters: list[int] = Field(description="Capítulos que já viraram história (não mudam na bíblia)")
@@ -369,10 +394,31 @@ class Feedback(BaseModel):
 
 class Redo(BaseModel):
     owner: str = Field(description="shot:N, line:ID, ref:Nome, sound ou timeline")
+    instruction: str | None = Field(None, max_length=1000, description="Shot: o que mudar na imagem. Fala: como deve soar")
+
+
+class EditLine(BaseModel):
+    text: str | None = Field(None, description="O texto novo da fala (vazio = mantém)")
+    emotion: str | None = Field(None, description="Como deve soar (vazio = mantém)")
 
 
 class Retry(BaseModel):
     budget_brl: float | None = Field(None, gt=0)
+
+
+class Archive(BaseModel):
+    archived: bool = True
+
+
+class FreesoundFetch(BaseModel):
+    query: str = Field(min_length=2)
+    kind: Literal["sfx", "music"] = "sfx"
+    limit: int = Field(3, ge=1, le=10)
+
+
+class InterviewInput(BaseModel):
+    kind: Literal["message", "decide", "start"] = "message"
+    text: str | None = None
 
 
 class ApproveBible(BaseModel):
@@ -441,3 +487,18 @@ class Started(BaseModel):
 class ClientOut(BaseModel):
     slug: str
     name: str
+    draft: bool = Field(description="Ainda tem campos marcados como HIPÓTESE")
+
+
+class ClientDetail(ClientOut):
+    profile: ClientProfile
+    draft_fields: list[str]
+    stories: int = Field(description="Histórias já feitas para este cliente")
+
+
+class CreateClient(BaseModel):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,39}$", description="Identificador do arquivo clients/<slug>.toml")
+    profile: ClientProfile
+
+
+ProposalOut.model_rebuild()

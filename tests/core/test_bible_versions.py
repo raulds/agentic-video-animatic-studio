@@ -123,5 +123,5 @@ def test_cannot_approve_while_writing(series_id):
         s.get(Series, series_id).bible_status = "writing"
     with pytest.raises(development.DevelopmentError, match="sendo reescrita"):
         development.approve_bible(series_id)
-    with pytest.raises(development.DevelopmentError, match="já está sendo escrita"):
+    with pytest.raises(development.DevelopmentError, match="já está trabalhando"):
         development.request_bible(series_id, "outra")

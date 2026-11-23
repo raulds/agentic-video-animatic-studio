@@ -58,6 +58,10 @@ class Series(Base):
     bible_status: Mapped[str] = mapped_column(String(20), default="idle", server_default="idle")
     bible_error: Mapped[str] = mapped_column(Text, default="", server_default="")
     bible_job: Mapped[dict] = mapped_column(JsonB, default=dict, server_default="{}")  # último pedido
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))     # fora do Painel
+    # Proposta de replanejamento do arco depois de um roteiro aprovado (aceitar vira versão nova):
+    # {"status": "pending|accepted|discarded", "chapter": N, "base_version": v, "bible": {...}, "created_at"}
+    proposal: Mapped[dict | None] = mapped_column(JsonB)
     created_at: Mapped[datetime] = _created()
 
 
@@ -113,6 +117,7 @@ class Story(Base):
     pending_feedback: Mapped[str] = mapped_column(Text, default="")     # feedback humano ainda não usado
     series_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("series.id"), index=True)
     chapter: Mapped[int | None] = mapped_column(Integer)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))     # fora do Painel
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())

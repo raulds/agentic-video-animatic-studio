@@ -205,9 +205,14 @@ def make_shot(story_id, number: int) -> dict:
         attempt = repo.rejected_streak(s, story_id, owner) + 1
         last = repo.latest_asset(s, story_id, owner)
         fixed = (last.meta.get("review") or {}).get("fixed_prompt") if attempt > 1 else None
+    # Instrução sua ("o que mudar nesta imagem"): a nova vale; a anterior continua nas versões seguintes.
+    instruction = (last.meta.get("next_instruction") or last.meta.get("instruction")) if last else None
     shot = next(sh for sh in ctx.storyboard.shots if sh.number == number)
     if fixed:
         shot = shot.model_copy(update={"image_prompt": fixed})
+    if instruction and instruction not in shot.image_prompt:
+        shot = shot.model_copy(update={"image_prompt": f"{shot.image_prompt}\n\nMudança pedida (prioridade "
+                                                       f"máxima, mantendo o resto): {instruction}"})
     fmt = ctx.briefing.format
     prompt = shot_prompt(shot, ctx.style, ctx.script, fmt)
     if _placeholder_mode(ctx.story):
@@ -219,7 +224,8 @@ def make_shot(story_id, number: int) -> dict:
     with session() as s:
         repo.save_asset(s, story_id, "image", owner, version, rel,
                         {"prompt": prompt, "image_prompt": shot.image_prompt, "model": model,
-                         "size": im.size, "attempt": attempt}, cost)
+                         "size": im.size, "attempt": attempt, **({"instruction": instruction} if instruction else {})},
+                        cost)
     return {"owner": owner, "version": version, "attempt": attempt}
 
 
@@ -264,9 +270,16 @@ def make_line_audio(story_id, line_id: str) -> dict:
     with session() as s:
         ctx = repo.context(s, story_id)
         version = repo.next_asset_version(s, story_id, owner)
+        script_version = repo.current_artifact(s, story_id, "script").version
+        last = repo.latest_asset(s, story_id, owner)
     line = next(ln for ln in ctx.script.all_lines() if ln.id == line_id)
     voice = ctx.casting.voice_for(line.speaker)
-    style = f"{line.emotion}; português do Brasil, sotaque brasileiro natural"
+    # "Como deve soar?" troca a emoção; vale enquanto o roteiro for o mesmo.
+    meta = last.meta if last else {}
+    override = meta.get("next_emotion") or (
+        meta.get("emotion") if meta.get("emotion_override") and meta.get("script_version") == script_version else None)
+    emotion = override or line.emotion
+    style = f"{emotion}; português do Brasil, sotaque brasileiro natural"
     wav = tts.synthesize(line.text, voice, style)
     rel = storage.asset_relpath(story_id, owner, version, "wav")
     path = storage.absolute(rel)
@@ -274,7 +287,8 @@ def make_line_audio(story_id, line_id: str) -> dict:
     duration = probe_duration(path)
     with session() as s:
         repo.save_asset(s, story_id, "audio", owner, version, rel,
-                        {"voice": voice, "style": style, "duration_s": duration,
+                        {"voice": voice, "style": style, "duration_s": duration, "emotion": emotion,
+                         "emotion_override": bool(override), "script_version": script_version,
                          "model": "fake" if settings.studio_fake_models else tts.settings.tts_model},
                         0.0 if settings.studio_fake_models else costs.tts(line.text, duration))
     return {"owner": owner, "version": version, "duration_s": round(duration, 2)}

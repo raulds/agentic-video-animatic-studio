@@ -19,10 +19,12 @@ router = APIRouter(prefix="/series", tags=["séries"])
 
 
 @router.get("", response_model=list[S.SeriesSummary])
-def list_series():
+def list_series(archived: bool = False):
+    """Sem `archived`, esconde as arquivadas; com, mostra só elas."""
+    stmt = select(Series).order_by(Series.created_at.desc())
+    stmt = stmt.where(Series.archived_at.is_not(None) if archived else Series.archived_at.is_(None))
     with session() as s:
-        return [views.series_summary(s, se)
-                for se in s.scalars(select(Series).order_by(Series.created_at.desc()))]
+        return [views.series_summary(s, se) for se in s.scalars(stmt)]
 
 
 @router.post("", response_model=S.Finished, status_code=202)
@@ -134,6 +136,40 @@ def diff(ref: str, a: int = Query(alias="from", ge=1), b: int | None = Query(Non
         before = views.find_bible_version(s, se, a).data
         after = views.find_bible_version(s, se, b).data if b else se.bible
     return development.diff_bible(before, after or {})
+
+
+# ------------------------------------------------------------------ replanejamento e arquivo
+
+@router.post("/{ref}/proposal", response_model=S.SeriesDetail, status_code=202)
+def request_proposal(ref: str):
+    """"Propor ajustes do arco": o Roteirista da Série lê os roteiros aprovados e propõe mudanças nos
+    capítulos seguintes, em segundo plano. Nada muda até você aceitar."""
+    series_id = _series_id(ref)
+    development.request_proposal(series_id)
+    return _detail(series_id)
+
+
+@router.post("/{ref}/proposal/accept", response_model=S.SeriesDetail)
+def accept_proposal(ref: str):
+    """A proposta vira uma versão nova da bíblia, já aprovada."""
+    series_id = _series_id(ref)
+    development.accept_proposal(series_id)
+    return _detail(series_id)
+
+
+@router.post("/{ref}/proposal/discard", response_model=S.SeriesDetail)
+def discard_proposal(ref: str):
+    series_id = _series_id(ref)
+    development.discard_proposal(series_id)
+    return _detail(series_id)
+
+
+@router.post("/{ref}/archive", response_model=S.SeriesDetail)
+def archive(ref: str, body: S.Archive):
+    """Arquiva a série e os capítulos dela (somem do Painel; nada é apagado) ou volta."""
+    series_id = _series_id(ref)
+    development.set_archived(Series, series_id, body.archived)
+    return _detail(series_id)
 
 
 # ------------------------------------------------------------------ capítulos

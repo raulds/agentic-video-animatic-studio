@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router'
 import { Toaster } from 'sonner'
 import { Layout } from './components/Layout'
 import './index.css'
+import { ClientsPage } from './pages/ClientsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { InterviewPage } from './pages/InterviewPage'
 import { NewStoryPage } from './pages/NewStoryPage'
@@ -12,6 +13,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
 import { StoriesPage } from './pages/StoriesPage'
+import { SoundsPage } from './pages/SoundsPage'
 import { StoryPage } from './pages/StoryPage'
 
 const queryClient = new QueryClient({
@@ -29,6 +31,8 @@ const router = createBrowserRouter([
       { path: '/historias/:ref', element: <StoryPage /> },
       { path: '/series', element: <SeriesListPage /> },
       { path: '/series/:ref', element: <SeriesPage /> },
+      { path: '/sons', element: <SoundsPage /> },
+      { path: '/clientes', element: <ClientsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

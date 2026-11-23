@@ -357,13 +357,15 @@ def revise(story: str, feedback: str):
 
 
 @app.command()
-def redo(story: str, owner: str = typer.Argument(help="shot:7 | line:2.1 | ref:Bia | sound | timeline")):
+def redo(story: str, owner: str = typer.Argument(help="shot:7 | line:2.1 | ref:Bia | sound | timeline"),
+         instruction: str = typer.Option(None, "--instruction", "-i",
+                                         help="Shot: o que mudar na imagem. Fala: como deve soar")):
     """Refaz uma imagem, fala ou ficha de personagem; depois refaz a edição e o render."""
     try:
-        orchestrator.redo(_story_id(story), owner)
+        orchestrator.redo(_story_id(story), owner, instruction)
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
-    typer.echo(f"Refazendo {owner}.")
+    typer.echo(f"Refazendo {owner}" + (f" ({instruction})." if instruction else "."))
 
 
 @app.command()

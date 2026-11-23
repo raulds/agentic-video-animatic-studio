@@ -1,7 +1,7 @@
 import { GitCompare, History, RotateCcw } from 'lucide-react'
 import { Fragment, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
-import type { SeriesDetail } from '../../api/client'
+import type { DiffEntry, SeriesDetail } from '../../api/client'
 import { useBibleDiff, useBibleVersion, useBibleVersions, useRestoreBible } from '../../api/hooks'
 import { Empty, Loading } from '../../components/States'
 import { Badge } from '../../components/ui/badge'
@@ -66,27 +66,33 @@ function ViewDialog({ seriesRef, version, onClose }: { seriesRef: string; versio
   )
 }
 
+/** Lista de mudanças campo a campo (antes riscado, depois em verde). */
+export function DiffList({ diff }: { diff: DiffEntry[] }) {
+  if (!diff.length) return <Empty>Nenhuma mudança.</Empty>
+  return (
+    <div className="divide-y divide-zinc-100">
+      {diff.map((d) => (
+        <div key={d.path} className="py-3 text-sm">
+          <div className="mb-1 flex items-center gap-2">
+            <span className="font-medium">{d.label}</span>
+            <Badge tone={CHANGE[d.change][0]}>{CHANGE[d.change][1]}</Badge>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <p className="rounded bg-red-50 p-2 text-red-900 line-through decoration-red-300">{showValue(d.before)}</p>
+            <p className="rounded bg-emerald-50 p-2 text-emerald-900">{showValue(d.after)}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function DiffDialog({ seriesRef, from, current, onClose }: { seriesRef: string; from: number | null; current: number; onClose: () => void }) {
   const { data, isLoading } = useBibleDiff(seriesRef, from)
   return (
     <Dialog open={from !== null} onOpenChange={(v) => !v && onClose()}>
       <DialogContent title={`O que mudou da v${from} para a v${current}`} className="max-w-3xl">
-        {isLoading || !data ? <Loading /> : data.length === 0 ? <Empty>As duas versões são iguais.</Empty> : (
-          <div className="divide-y divide-zinc-100">
-            {data.map((d) => (
-              <div key={d.path} className="py-3 text-sm">
-                <div className="mb-1 flex items-center gap-2">
-                  <span className="font-medium">{d.label}</span>
-                  <Badge tone={CHANGE[d.change][0]}>{CHANGE[d.change][1]}</Badge>
-                </div>
-                <div className="grid gap-2 md:grid-cols-2">
-                  <p className="rounded bg-red-50 p-2 text-red-900 line-through decoration-red-300">{showValue(d.before)}</p>
-                  <p className="rounded bg-emerald-50 p-2 text-emerald-900">{showValue(d.after)}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        {isLoading || !data ? <Loading /> : data.length === 0 ? <Empty>As duas versões são iguais.</Empty> : <DiffList diff={data} />}
       </DialogContent>
     </Dialog>
   )

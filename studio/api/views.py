@@ -82,6 +82,15 @@ def _series_ref(s: Session, story: Story, cache: dict | None = None) -> S.Series
 _CLIENTS: dict = {}
 
 
+def _archived(s: Session, story: Story, cache: dict | None = None) -> bool:
+    if story.archived_at:
+        return True
+    if not story.series_id:
+        return False
+    se = (cache or {}).get(story.series_id) or s.get(Series, story.series_id)
+    return se.archived_at is not None
+
+
 def _client_slug(s: Session, client_id) -> str:
     if client_id not in _CLIENTS:
         _CLIENTS[client_id] = s.get(Client, client_id).slug
@@ -98,6 +107,7 @@ def story_summary(s: Session, story: Story, cache: dict | None = None) -> S.Stor
         idea=story.briefing["idea"], stage=story.stage, stage_name=STAGE_NAMES[story.stage],
         status=story.status, status_reason=story.status_reason, next_step=next_step(story),
         series=_series_ref(s, story, cache), client=_client_slug(s, story.client_id),
+        archived=_archived(s, story, cache),
         cost_brl=_cost_brl(s, story.id),
         created_at=story.created_at, updated_at=story.updated_at)
 
@@ -201,8 +211,11 @@ def asset_out(asset: Asset) -> S.AssetOut:
 
 
 def list_stories(s: Session, status: str | None = None, stage: str | None = None, series: str | None = None,
-                 q: str | None = None, limit: int = 200) -> list[S.StorySummary]:
+                 q: str | None = None, limit: int = 200, archived: bool = False) -> list[S.StorySummary]:
     stmt = select(Story).order_by(Story.updated_at.desc()).limit(limit)
+    archived_series = select(Series.id).where(Series.archived_at.is_not(None))
+    hidden = Story.archived_at.is_not(None) | Story.series_id.in_(archived_series)
+    stmt = stmt.where(hidden if archived else ~hidden)
     if status:
         stmt = stmt.where(Story.status == status)
     if stage:
@@ -257,7 +270,7 @@ def series_summary(s: Session, se: Series) -> S.SeriesSummary:
         id=se.id, short_id=short(se.id), title=se.title or se.briefing.get("idea", "")[:60] or "(sem título)",
         chapters_done=sum(1 for st in chapters.values() if st.status == "done"),
         chapters_total=se.briefing.get("chapters", 1), bible_version=se.bible_version,
-        bible_status=se.bible_status, approved=se.approved,
+        bible_status=se.bible_status, approved=se.approved, archived=se.archived_at is not None,
         cost_brl=series_cost_brl(s, se.id), next_step=_series_next_step(se, chapters), created_at=se.created_at)
 
 
@@ -275,9 +288,43 @@ def series_detail(s: Session, se: Series) -> S.SeriesDetail:
     return S.SeriesDetail(
         **series_summary(s, se).model_dump(), logline=bible.logline if bible else "",
         bible=bible, bible_markdown=bible.to_markdown(repo.setup_status(s, se.id)) if bible else "",
-        bible_error=se.bible_error, briefing=se.briefing,
+        bible_error=se.bible_error, briefing=se.briefing, job_kind=(se.bible_job or {}).get("kind", "bible"),
+        proposal=_proposal(se), replan_chapter=_replan_offer(s, se),
+        cost_estimate=chapter_cost_estimate(s, se, stories),
         interview_short_id=short(interview) if interview else None, locked_chapters=sorted(stories),
         setup_uses=uses, chapters=chapters, canon=se.canon or {})
+
+
+def _proposal(se: Series) -> S.ProposalOut | None:
+    p = se.proposal or {}
+    if p.get("status") != "pending" or not se.bible:
+        return None
+    from studio.pipeline import development
+    return S.ProposalOut(chapter=p["chapter"], base_version=p["base_version"], created_at=p["created_at"],
+                         stale=p["base_version"] != se.bible_version,
+                         diff=development.diff_bible(se.bible, p["bible"]))
+
+
+def _replan_offer(s: Session, se: Series) -> int | None:
+    """O capítulo cujo roteiro aprovado ainda não gerou proposta (mostra o botão "Propor ajustes")."""
+    if not se.bible or not se.approved:
+        return None
+    from studio.pipeline import development
+    n = development.replan_chapter(s, se.id)
+    last = (se.proposal or {}).get("chapter", 0)
+    pending = (se.proposal or {}).get("status") == "pending"
+    return n if n and not pending and n > last else None
+
+
+def chapter_cost_estimate(s: Session, se: Series, stories: dict[int, Story]) -> S.CostEstimate:
+    """Previsão do próximo capítulo: a média dos capítulos já prontos (o custo real, com refações)."""
+    done = [st for st in stories.values() if st.status == "done"]
+    costs_brl = [_cost_brl(s, st.id) for st in done]
+    budget = (se.options or {}).get("budget_brl") or settings.story_budget_brl
+    if not costs_brl:
+        return S.CostEstimate(per_chapter_brl=None, based_on=0, low_brl=None, high_brl=None, budget_brl=budget)
+    return S.CostEstimate(per_chapter_brl=round(sum(costs_brl) / len(costs_brl), 2), based_on=len(costs_brl),
+                          low_brl=min(costs_brl), high_brl=max(costs_brl), budget_brl=budget)
 
 
 def bible_version_out(se: Series, v: BibleVersion) -> S.BibleVersionOut:
@@ -317,8 +364,10 @@ def interview_item(iv: Interview) -> S.InterviewItem:
 # ------------------------------------------------------------------ painel
 
 def dashboard(s: Session) -> S.Dashboard:
-    stories = s.scalars(select(Story).order_by(Story.updated_at.desc())).all()
-    cache = {se.id: se for se in s.scalars(select(Series))}
+    cache = {se.id: se for se in s.scalars(select(Series).where(Series.archived_at.is_(None)))}
+    stories = [st for st in s.scalars(select(Story).where(Story.archived_at.is_(None))
+                                      .order_by(Story.updated_at.desc()))
+               if not st.series_id or st.series_id in cache]
     waiting, running, problems = [], [], []
     for st in stories:
         summary = story_summary(s, st, cache)

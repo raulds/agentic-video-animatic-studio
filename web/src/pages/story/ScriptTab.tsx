@@ -1,10 +1,12 @@
-import { Pause, Play, RotateCcw } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useArtifact, useArtifactVersions, useAssets, useRedo } from '../../api/hooks'
+import { MessageSquareText, Pause, Pencil, Play, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Schemas } from '../../api/client'
+import { useArtifact, useArtifactVersions, useAssets, useEditLine, useRedo } from '../../api/hooks'
 import { Empty, Loading } from '../../components/States'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
+import { Input, Textarea } from '../../components/ui/form'
 import { cn, formatDateTime, seconds } from '../../lib/utils'
 import { canRedoAsset, type Detail } from './common'
 
@@ -16,7 +18,6 @@ export function ScriptTab({ story }: { story: Detail }) {
   const casting = useArtifact(ref, 'casting')
   const versions = useArtifactVersions(ref, 'script')
   const assets = useAssets(ref)
-  const redo = useRedo(ref)
   const [playing, setPlaying] = useState<number | null>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
 
@@ -66,26 +67,9 @@ export function ScriptTab({ story }: { story: Detail }) {
               <div className="space-y-2">
                 {scene.lines.map((line) => {
                   index += 1
-                  const i = index
-                  const asset = assets.data?.[`line:${line.id}`]
-                  const duration = asset?.meta.duration_s as number | undefined
                   return (
-                    <div key={line.id} className={cn('rounded-md border border-zinc-200 p-2 text-sm', playing === i && 'border-indigo-400 bg-indigo-50')}>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <code className="text-xs text-zinc-400">{line.id}</code>
-                        <span className="font-medium">{line.speaker}</span>
-                        <span className="text-xs text-zinc-500">({line.emotion})</span>
-                        <span className="ml-auto text-xs text-zinc-500">{seconds(duration)}</span>
-                        {canRedoAsset(story.stage) ? (
-                          <Button size="sm" variant="ghost" title="Gravar esta fala de novo" disabled={redo.isPending}
-                            onClick={() => redo.mutate(`line:${line.id}`)}><RotateCcw /></Button>
-                        ) : null}
-                      </div>
-                      <p className="mt-1">{line.text}</p>
-                      {asset ? <audio className="mt-2 h-8 w-full" controls preload="none" src={asset.url} /> : (
-                        <p className="mt-1 text-xs text-zinc-400">gravando…</p>
-                      )}
-                    </div>
+                    <LineRow key={line.id} story={story} line={line} playing={playing === index}
+                      asset={assets.data?.[`line:${line.id}`]} />
                   )
                 })}
               </div>
@@ -150,12 +134,91 @@ export function ScriptTab({ story }: { story: Detail }) {
                   {v.feedback.startsWith('[auto]') ? <Badge tone="warning">corte automático</Badge> : null}
                 </p>
                 <p className="text-xs text-zinc-500">{formatDateTime(v.created_at)}</p>
-                {v.feedback && !v.feedback.startsWith('[auto]') ? <p className="text-xs text-zinc-700">Pedido: {v.feedback}</p> : null}
+                {v.feedback.startsWith('[edição]') ? <p className="text-xs text-zinc-700">Edição sua: {v.feedback.slice(9)}</p>
+                  : v.feedback && !v.feedback.startsWith('[auto]') ? <p className="text-xs text-zinc-700">Pedido: {v.feedback}</p> : null}
               </div>
             ))}
           </CardContent>
         </Card>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Uma fala com o player. Antes de aprovar o roteiro: Editar fala (texto e emoção; vira versão nova do
+ * roteiro e só ela é regravada). Depois do storyboard: Refazer e Refazer com instrução ("Como deve soar?").
+ */
+function LineRow({ story, line, playing, asset }: {
+  story: Detail; line: Schemas['Line']; playing: boolean; asset?: Schemas['AssetOut']
+}) {
+  const ref = story.short_id
+  const redo = useRedo(ref)
+  const edit = useEditLine(ref)
+  const [mode, setMode] = useState<'view' | 'edit' | 'instruct'>('view')
+  const [text, setText] = useState(line.text)
+  const [emotion, setEmotion] = useState(line.emotion)
+  const [instruction, setInstruction] = useState('')
+  const duration = asset?.meta.duration_s as number | undefined
+  const override = asset?.meta.emotion_override ? (asset.meta.emotion as string) : null
+  const editable = story.stage === 'script' && story.status === 'awaiting_approval'
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault()
+    await edit.mutateAsync({ lineId: line.id, text: text !== line.text ? text : undefined, emotion: emotion !== line.emotion ? emotion : undefined })
+    setMode('view')
+  }
+
+  async function redoWith(e: FormEvent) {
+    e.preventDefault()
+    await redo.mutateAsync({ owner: `line:${line.id}`, instruction })
+    setInstruction('')
+    setMode('view')
+  }
+
+  return (
+    <div className={cn('rounded-md border border-zinc-200 p-2 text-sm', playing && 'border-indigo-400 bg-indigo-50')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="text-xs text-zinc-400">{line.id}</code>
+        <span className="font-medium">{line.speaker}</span>
+        <span className="text-xs text-zinc-500">({override ?? line.emotion})</span>
+        {override ? <Badge tone="outline" title={`No roteiro: ${line.emotion}`}>emoção trocada</Badge> : null}
+        <span className="ml-auto text-xs text-zinc-500">{seconds(duration)}</span>
+        {editable && mode === 'view' ? (
+          <Button size="sm" variant="ghost" onClick={() => { setText(line.text); setEmotion(line.emotion); setMode('edit') }}><Pencil /> Editar fala</Button>
+        ) : null}
+        {canRedoAsset(story.stage) && mode === 'view' ? (
+          <>
+            <Button size="sm" variant="ghost" title="Gravar esta fala de novo" disabled={redo.isPending}
+              onClick={() => redo.mutate(`line:${line.id}`)}><RotateCcw /></Button>
+            <Button size="sm" variant="ghost" title="Refazer dizendo como deve soar" onClick={() => setMode('instruct')}><MessageSquareText /> Com instrução</Button>
+          </>
+        ) : null}
+      </div>
+      {mode === 'edit' ? (
+        <form onSubmit={saveEdit} className="mt-2 space-y-2">
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} className="min-h-16" aria-label="Texto da fala" autoFocus />
+          <Input value={emotion} onChange={(e) => setEmotion(e.target.value)} aria-label="Como deve soar" placeholder="Como deve soar" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" type="submit" disabled={edit.isPending || (text.trim() === line.text && emotion.trim() === line.emotion) || !text.trim()}>
+              {edit.isPending ? 'Salvando…' : 'Salvar e regravar'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setMode('view')}>Cancelar</Button>
+            <span className="text-xs text-zinc-500">Vira uma versão nova do roteiro; só esta fala é gravada de novo, sem custo de agente.</span>
+          </div>
+        </form>
+      ) : <p className="mt-1">{line.text}</p>}
+      {mode === 'instruct' ? (
+        <form onSubmit={redoWith} className="mt-2 flex flex-wrap items-center gap-2">
+          <Input value={instruction} onChange={(e) => setInstruction(e.target.value)} required minLength={3} autoFocus
+            placeholder="Como deve soar? Ex.: sussurrando, com medo" aria-label="Como deve soar?" className="min-w-64 flex-1" />
+          <Button size="sm" type="submit" disabled={redo.isPending}>Refazer fala</Button>
+          <Button size="sm" variant="ghost" onClick={() => setMode('view')}>Cancelar</Button>
+        </form>
+      ) : null}
+      {asset ? <audio className="mt-2 h-8 w-full" controls preload="none" src={asset.url} /> : (
+        <p className="mt-1 text-xs text-zinc-400">gravando…</p>
+      )}
     </div>
   )
 }

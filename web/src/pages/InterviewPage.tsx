@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import type { InterviewDetail } from '../api/client'
-import { useEditSheet, useFinishInterview, useInterview, useInterviewTurn, useReopenInterview } from '../api/hooks'
+import { useEditSheet, useFinishInterview, useInterview, useInterviewStream, useReopenInterview } from '../api/hooks'
 import { ErrorState, Loading, PageTitle } from '../components/States'
 import { Badge } from '../components/ui/badge'
 import { Button, LinkButton } from '../components/ui/button'
@@ -16,7 +16,8 @@ export function InterviewPage() {
   const { ref = '' } = useParams()
   const navigate = useNavigate()
   const { data, isLoading, error } = useInterview(ref)
-  const turn = useInterviewTurn(ref)
+  const [live, setLive] = useState('')     // a mensagem do Entrevistador enquanto é escrita
+  const turn = useInterviewStream(ref, setLive)
   const finish = useFinishInterview(ref)
   const reopen = useReopenInterview(ref)
   const [draft, setDraft] = useState('')
@@ -26,7 +27,7 @@ export function InterviewPage() {
   useEffect(() => {
     // sem retorno: no Chrome novo, scrollIntoView devolve uma Promise, e o React a trataria como limpeza
     void bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [data?.transcript.length, sent])
+  }, [data?.transcript.length, sent, live])
 
   if (isLoading) return <Loading />
   if (error || !data) return <ErrorState error={error} />
@@ -42,12 +43,14 @@ export function InterviewPage() {
 
   async function say(input: { kind: 'message'; text: string } | { kind: 'decide' } | { kind: 'start' }) {
     setSent(input.kind === 'message' ? input.text : input.kind === 'decide' ? 'Decide você.' : null)
+    setLive('')
     try {
       const res = await turn.mutateAsync(input)
       if (input.kind === 'message') setDraft('')
       if (res.ready) await writeBible()
     } finally {
       setSent(null)
+      setLive('')
     }
   }
 
@@ -111,7 +114,8 @@ export function InterviewPage() {
               <Bubble key={i} role={item.role} text={item.text} />
             ))}
             {sent ? <Bubble role="user" text={sent} /> : null}
-            {turn.isPending ? (
+            {turn.isPending && live ? <Bubble role="agent" text={live} typing /> : null}
+            {turn.isPending && !live ? (
               <div className="flex items-center gap-2 text-sm text-zinc-500"><Loader2 className="size-4 animate-spin" /> O Entrevistador está pensando…</div>
             ) : null}
             {finish.isPending ? (
@@ -161,12 +165,13 @@ export function InterviewPage() {
   )
 }
 
-function Bubble({ role, text }: { role: 'agent' | 'user'; text: string }) {
+function Bubble({ role, text, typing = false }: { role: 'agent' | 'user'; text: string; typing?: boolean }) {
   return (
     <div className={cn('flex', role === 'user' && 'justify-end')}>
       <div className={cn('max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm',
         role === 'user' ? 'rounded-br-sm bg-indigo-600 text-white' : 'rounded-bl-sm bg-zinc-100 text-zinc-900')}>
         {text}
+        {typing ? <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-zinc-400" aria-hidden /> : null}
       </div>
     </div>
   )

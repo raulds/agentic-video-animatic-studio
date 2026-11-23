@@ -21,9 +21,10 @@ ARTIFACT_MODELS = {"concept": StoryConcept, "script": Script, "casting": Casting
 
 @router.get("", response_model=list[S.StorySummary])
 def list_stories(status: str | None = None, stage: str | None = None, series: str | None = None,
-                 q: str | None = None, limit: int = Query(200, le=1000)):
+                 q: str | None = None, limit: int = Query(200, le=1000), archived: bool = False):
+    """Sem `archived`, esconde as arquivadas (e os capítulos de séries arquivadas); com, mostra só elas."""
     with session() as s:
-        return views.list_stories(s, status, stage, series, q, limit)
+        return views.list_stories(s, status, stage, series, q, limit, archived)
 
 
 @router.post("", response_model=S.StoryDetail, status_code=201)
@@ -148,7 +149,24 @@ def revise(ref: str, body: S.Feedback):
 @router.post("/{ref}/redo", response_model=S.StoryDetail)
 def redo(ref: str, body: S.Redo):
     sid = _story_id(ref)
-    orchestrator.redo(sid, body.owner)
+    orchestrator.redo(sid, body.owner, body.instruction)
+    return _detail(sid)
+
+
+@router.post("/{ref}/archive", response_model=S.StoryDetail)
+def archive(ref: str, body: S.Archive):
+    """Arquiva (some do Painel e da lista; nada é apagado) ou volta."""
+    sid = _story_id(ref)
+    development.set_archived(Story, sid, body.archived)
+    return _detail(sid)
+
+
+@router.post("/{ref}/lines/{line_id}", response_model=S.StoryDetail)
+def edit_line(ref: str, line_id: str, body: S.EditLine):
+    """Edita o texto e/ou a emoção de uma fala antes de aprovar o roteiro: versão nova do roteiro,
+    só aquela fala é gravada de novo."""
+    sid = _story_id(ref)
+    orchestrator.edit_line(sid, line_id, body.text, body.emotion)
     return _detail(sid)
 
 

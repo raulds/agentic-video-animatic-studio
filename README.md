@@ -22,11 +22,11 @@ Num terminal, suba os workers e o orquestrador:
 uv run studio up
 ```
 
-### Interface web (Fases 5A e 5B)
+### Interface web (Fase 5)
 
 ```bash
 uv sync                                         # instala FastAPI e uvicorn
-uv run alembic upgrade head                     # aplica as migrações novas (versões da bíblia)
+uv run alembic upgrade head                     # aplica as migrações novas
 cd web && npm install && npm run build && cd ..  # compila a interface (uma vez por atualização)
 uv run studio up --web                          # workers + orquestrador + interface
 ```
@@ -35,12 +35,19 @@ Abra **http://localhost:8000**. Só esta máquina acessa (127.0.0.1, sem login).
 
 - **Painel:** o que espera você (roteiro, arte, vídeo, bíblia), o que está em produção, o que deu problema (com Tentar de novo e Aumentar orçamento), entrevistas pausadas e séries.
 - **Capítulo:** a barra de etapas, os botões da etapa atual (Aprovar, Pedir ajuste, Tentar de novo, Continuar com R$) e 7 abas: Conceito, Roteiro (falas com player e "Ouvir tudo", duração, plantações, vozes, versões), Arte (estilo e fichas, Refazer ficha), Storyboard e produção (shots com o veredito do Revisor, prompt, versões, Refazer imagem), Som, Vídeo (player, Refazer shot/fala/sonoplastia/edição, Baixar MP4) e Atividade (eventos, jobs, custos, execuções dos agentes).
+  - **Editar fala** (aba Roteiro, antes de aprovar): texto e emoção à mão; vira uma versão nova do roteiro e só aquela fala é gravada de novo, sem chamar agente. O corte automático por duração não desfaz uma edição sua.
+  - **Refazer com instrução:** num shot, "O que mudar nesta imagem?" vai junto do prompt (e continua nas versões seguintes); numa fala, "Como deve soar?" troca a emoção. Na CLI: `studio redo <id> shot:3 -i "a Ana sorrindo"`.
+  - **Arquivar** (no cabeçalho): some do Painel e da lista, sem apagar nada. Só depois que a etapa parar de rodar.
 - **+ Nova história** (`/nova`): a ideia, o formato (deixar a entrevista perguntar, avulsa ou série com N capítulos), a duração e as opções de produção. **Começar entrevista** é o caminho normal; **Avulsa rápida** e **Série rápida** pulam a entrevista.
 - **Entrevista** (`/entrevistas/<id>`): a conversa à esquerda, com **opções clicáveis** em cada pergunta (Enter envia, Shift+Enter quebra a linha), **Decide você**, **Gerar a bíblia agora** e **Pausar**; a **ficha** à direita mostra o que já foi decidido, o que falta (`x de y obrigatórios`) e deixa editar qualquer campo à mão. Quando a ficha fecha, a série é criada e a bíblia é escrita em segundo plano (fila `series`, ~1 minuto); a página da série avisa quando ela chega.
 - **Série:** a bíblia em abas (Visão geral, Arco longo com a linha do tempo, Arco curto com o molde e o caso de cada capítulo, **Plantações** em matriz capítulo a capítulo com ✓ do que os roteiros aprovados já fizeram, Tropos, Capítulos, Versões e o Texto completo). Botões: **Aprovar bíblia** (e começar o capítulo 1), **Pedir ajuste ao agente**, **Editar** (formulário completo; capítulos já produzidos ficam travados; cada mudança é conferida ao vivo com as mesmas regras do agente), **Reabrir entrevista**, **Baixar .md**. Toda versão fica no histórico (agente ou você, com nota e data da aprovação), com **Ver**, **Comparar com a atual** e **Restaurar**.
-- **Capítulos:** o próximo só começa depois que a **arte do anterior for aprovada** (assim os personagens herdam o visual); **Começar mesmo assim** força, avisando. Na CLI: `studio series chapter <id> N --force`.
-- **Histórias** e **Séries:** listas com filtros.
-- **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você (inclusive "Bíblia pronta").
+- **Capítulos:** o próximo só começa depois que a **arte do anterior for aprovada** (assim os personagens herdam o visual); **Começar mesmo assim** força, avisando. Ao lado de **Começar capítulo N**, a **previsão de custo** (média dos capítulos prontos, com refações) ou o teto por capítulo. Na CLI: `studio series chapter <id> N --force`.
+- **Ajuste do arco (sob demanda):** depois que o roteiro de um capítulo é aprovado, a série oferece **Propor ajustes do arco**. O Roteirista da Série lê os roteiros aprovados e propõe mudanças nos capítulos seguintes; você vê a diferença campo a campo e escolhe **Aceitar** (vira uma versão nova, já aprovada) ou **Descartar**. Só custa quando você pede.
+- **Entrevista ao vivo:** a mensagem do Entrevistador aparece enquanto é escrita (a saída do agente é JSON nativo do modelo, que chega aos poucos).
+- **Sons** (`/sons`): a biblioteca com tipo, duração, licença, tags, player e filtros; **Importar arquivo** (normaliza para FLAC) e **Buscar no Freesound** (precisa de `FREESOUND_API_KEY`).
+- **Clientes** (`/clientes`): o perfil de cada marca (o `clients/<slug>.toml`), com aviso enquanto tiver campos marcados como HIPÓTESE; **Salvar** grava o arquivo e o banco (vale para os próximos passos dos agentes, inclusive de histórias em andamento) e **Novo cliente**.
+- **Histórias** e **Séries:** listas com filtros e **Mostrar arquivadas**. Arquivar uma série tira ela e os capítulos do Painel.
+- **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você (inclusive "Bíblia pronta"). O sino no topo liga as **notificações do sistema**, que avisam mesmo com a aba em segundo plano.
 
 Desenvolvendo a interface: `uv run studio up --web --reload` num terminal e `cd web && npm run dev` noutro (http://localhost:5173). Mudou a API? `cd web && npm run gen:api` regenera os tipos.
 

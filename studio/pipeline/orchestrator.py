@@ -103,6 +103,9 @@ def duration_exceeded(s: Session, story: Story, published: list) -> bool:
     measured = speech_duration(s, story.id)
     if measured is None:
         return False
+    current = repo.current_artifact(s, story.id, "script")
+    if current and current.feedback.startswith(EDIT_PREFIX):
+        return False     # edição sua: o corte automático desfaria o que você escreveu
     target = story.briefing["target_duration_s"]
     estimate = estimated_video_s(*measured)
     if estimate <= target * (1 + settings.duration_tolerance):
@@ -248,9 +251,16 @@ def revise(story_id, feedback: str) -> str:
     return stage
 
 
-def redo(story_id, owner: str) -> None:
+def redo(story_id, owner: str, instruction: str | None = None) -> None:
     """Refaz um asset (ex.: 'shot:7', 'line:2.1', 'ref:Bia') ou a 'sound' (sonoplastia), e depois a
-    edição e o render."""
+    edição e o render.
+
+    `instruction` (só shots e falas): num shot, o que mudar na imagem (vai junto do prompt); numa
+    fala, como ela deve soar (troca a emoção). Fica guardada na versão anterior e passa para a nova.
+    """
+    instruction = (instruction or "").strip() or None
+    if instruction and not owner.startswith(("shot:", "line:")):
+        raise ValueError("Instrução só vale para refazer um shot ou uma fala.")
     with session() as s:
         story = repo.lock_story(s, story_id)
         if story.stage == "art" and owner.startswith("ref:"):     # refazer uma ficha antes de aprovar a arte
@@ -277,12 +287,45 @@ def redo(story_id, owner: str) -> None:
             for shot in board.shots:
                 if owner[4:] in shot.characters:
                     repo.invalidate_asset(s, story_id, f"shot:{shot.number}")
+        if instruction and (current := repo.current_asset(s, story_id, owner)):
+            key = "next_instruction" if owner.startswith("shot:") else "next_emotion"
+            current.meta = {**current.meta, key: instruction}     # JSONB: reatribuir para salvar
         if owner not in ("sound", "timeline") and not repo.invalidate_asset(s, story_id, owner):
             raise ValueError(f"Não existe asset atual '{owner}'.")
         repo.invalidate_artifact(s, story_id, "timeline")
         repo.invalidate_asset(s, story_id, "video")
         story.stage, story.status, story.status_reason = "production", "running", ""
-    events.publish("story.redo.requested", story_id, entity_id=owner)
+    events.publish("story.redo.requested", story_id, entity_id=owner, instruction=instruction or "")
+
+
+EDIT_PREFIX = "[edição]"
+
+
+def edit_line(story_id, line_id: str, text: str | None = None, emotion: str | None = None) -> int:
+    """Edita uma fala à mão antes de aprovar o roteiro: vira uma versão nova do roteiro e só aquela
+    fala é gravada de novo (sem chamar o Roteirista nem a Escalação). Retorna a versão nova."""
+    text, emotion = (text or "").strip() or None, (emotion or "").strip() or None
+    with session() as s:
+        story = repo.lock_story(s, story_id)
+        if story.stage != "script" or story.status != "awaiting_approval":
+            raise ValueError("Só dá para editar uma fala quando o roteiro espera a sua aprovação.")
+        script = repo.load(s, story_id, "script")
+        line = next((ln for ln in script.all_lines() if ln.id == line_id), None)
+        if line is None:
+            raise ValueError(f"O roteiro não tem a fala {line_id}.")
+        changes = {k: v for k, v in (("text", text), ("emotion", emotion)) if v and v != getattr(line, k)}
+        if not changes:
+            raise ValueError("Nada mudou na fala.")
+        for scene in script.scenes:
+            scene.lines = [ln.model_copy(update=changes) if ln.id == line_id else ln for ln in scene.lines]
+        what = " e ".join({"text": "texto", "emotion": "emoção"}[k] for k in changes)
+        art = repo.save_artifact(s, story_id, "script", script, feedback=f"{EDIT_PREFIX} fala {line_id}: {what}")
+        s.flush()
+        repo.invalidate_asset(s, story_id, f"line:{line_id}")
+        story.status, story.status_reason = "running", ""
+        version = art.version
+    events.publish("story.line.edited", story_id, entity_id=line_id, version=version)
+    return version
 
 
 def retry(story_id, budget_brl: float | None = None) -> None:

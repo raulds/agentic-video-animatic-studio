@@ -6,12 +6,14 @@ storyboard cobre todas as falas, a escalação usa vozes diferentes etc. As voze
 duração da fala e as imagens viram placeholders. Serve para testar a interface e o fluxo por R$ 0.
 """
 
+import asyncio
 import io
+import json
 import math
 import wave
 
-from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, UserPromptPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from studio.config import settings
 
@@ -27,15 +29,36 @@ def enabled() -> bool:
 def model(deps) -> FunctionModel:
     """Um modelo falso que responde de acordo com o tipo de saída pedido pelo agente."""
 
-    def respond(messages, info: AgentInfo) -> ModelResponse:
-        tool = info.output_tools[0]
-        title = tool.parameters_json_schema.get("title", "")
+    def build(messages, info: AgentInfo) -> tuple[str | None, dict]:
+        """(nome da ferramenta de saída ou None se a saída é JSON nativo, os dados)."""
+        if info.output_tools:
+            tool = info.output_tools[0]
+            name, title = tool.name, tool.parameters_json_schema.get("title", "")
+        else:
+            obj = info.model_request_parameters.output_object
+            name, title = None, (obj.json_schema or {}).get("title") or obj.name
         builder = BUILDERS.get(title)
         if builder is None:
             raise RuntimeError(f"Modo sem custo: não sei responder '{title}'")
-        return ModelResponse(parts=[ToolCallPart(tool.name, builder(deps, messages))])
+        return name, builder(deps, messages)
 
-    return FunctionModel(respond, model_name="fake")
+    def respond(messages, info: AgentInfo) -> ModelResponse:
+        name, data = build(messages, info)
+        part = ToolCallPart(name, data) if name else TextPart(json.dumps(data, ensure_ascii=False))
+        return ModelResponse(parts=[part])
+
+    async def stream(messages, info: AgentInfo):
+        """Streaming falso: o JSON sai em pedaços, como um modelo de verdade escreveria."""
+        name, data = build(messages, info)
+        text = json.dumps(data, ensure_ascii=False)
+        if name:
+            yield {0: DeltaToolCall(name=name, json_args=text)}
+            return
+        for i in range(0, len(text), 12):
+            yield text[i:i + 12]
+            await asyncio.sleep(0.01)
+
+    return FunctionModel(respond, stream_function=stream, model_name="fake")
 
 
 def silence_wav(text: str) -> bytes:
@@ -220,6 +243,16 @@ def bible(deps, messages) -> dict:
                  "payoff": "salva a prova"},
                 {"id": "bordao", "what": "o bordão 'vai dar certo'", "how": "fala", "plant_chapter": plant,
                  "plant": "o Leo diz", "payoff_chapter": plant + 1, "payoff": "a Ana repete"}]
+            # temporadas longas pedem mais plantações (ver series_writer.setup_range)
+            from studio.agents.series_writer import setup_range
+            free = list(range(first_free, n + 1))
+            for k in range(2, setup_range(n)[0]):
+                start = free[(k * (len(free) - 1)) // setup_range(n)[0]]
+                end = min(n, start + 1 + k % 3)
+                data["setups"].append({
+                    "id": f"pista-{k}", "what": f"a pista {k}", "how": "visual", "plant_chapter": start,
+                    "plant": "aparece no fundo", "reinforce_chapters": [start + 1] if end - start >= 3 else [],
+                    "payoff_chapter": end, "payoff": "resolve o caso"})
     return data
 
 
@@ -229,18 +262,19 @@ def interview_turn(deps, messages) -> dict:
     if sheet.missing():
         idea = _last_user_text(messages).removeprefix("A ideia: ")
         kind = sheet.kind or "serie"
-        return {"sheet": {"kind": kind, "chapters": sheet.chapters or (1 if kind == "avulsa" else 3),
+        return {"message": "Modo de teste: preenchi a ficha com valores de exemplo. Posso escrever a bíblia?",
+                "options": ["Pode escrever", "Quero ajustar a ficha"],
+                "sheet": {"kind": kind, "chapters": sheet.chapters or (1 if kind == "avulsa" else 3),
                           "duration_s": sheet.duration_s or 45, "audience": "quem estuda para provas",
                           "premise": idea or "uma história de teste", "protagonists": "Ana, que quer passar",
                           "tone": "comédia leve", "long_arc": "a Ana ganha confiança",
                           "short_arc": "caso da semana", "setups": "a caneta da sorte",
                           "tropes": "plano perfeito que dá errado"},
-                "message": "Modo de teste: preenchi a ficha com valores de exemplo. Posso escrever a bíblia?",
-                "options": ["Pode escrever", "Quero ajustar a ficha"], "ready": False}
+                "ready": False}
     if "ajustar" in _last_user_text(messages).lower():
-        return {"sheet": {}, "message": "O que você quer mudar? Pode editar a ficha ao lado ou me dizer aqui.",
-                "options": ["Está bom assim, pode escrever"], "ready": False}
-    return {"sheet": {}, "message": "Fechado, vou escrever a bíblia.", "options": [], "ready": True}
+        return {"message": "O que você quer mudar? Pode editar a ficha ao lado ou me dizer aqui.",
+                "options": ["Está bom assim, pode escrever"], "sheet": {}, "ready": False}
+    return {"message": "Fechado, vou escrever a bíblia.", "options": [], "sheet": {}, "ready": True}
 
 
 BUILDERS = {

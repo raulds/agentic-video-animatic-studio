@@ -38,15 +38,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/clients": {
+    "/api/sounds": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Clients */
-        get: operations["clients_api_clients_get"];
+        /**
+         * List Sounds
+         * @description A biblioteca de sons. `q` busca palavras no nome, na descrição e nas tags.
+         */
+        get: operations["list_sounds_api_sounds_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -55,16 +58,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/sounds": {
+    "/api/sounds/upload": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Sounds */
-        get: operations["sounds_api_sounds_get"];
+        get?: never;
         put?: never;
+        /**
+         * Upload Sound
+         * @description Importa um arquivo de áudio (o corpo da requisição é o próprio arquivo, sem multipart).
+         *
+         *     Converte para FLAC 48 kHz com volume normalizado, como `studio sounds add`.
+         */
+        post: operations["upload_sound_api_sounds_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sounds/freesound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch Freesound
+         * @description Busca no Freesound (só licenças livres) e importa os melhores resultados.
+         */
+        post: operations["fetch_freesound_api_sounds_freesound_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Clients */
+        get: operations["list_clients_api_clients_get"];
+        put?: never;
+        /** Create Client */
+        post: operations["create_client_api_clients_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/clients/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Client */
+        get: operations["get_client_api_clients__slug__get"];
+        /**
+         * Save Client
+         * @description Salva o perfil. Vale para os próximos passos dos agentes, inclusive de histórias em andamento.
+         */
+        put: operations["save_client_api_clients__slug__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -79,7 +146,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Stories */
+        /**
+         * List Stories
+         * @description Sem `archived`, esconde as arquivadas (e os capítulos de séries arquivadas); com, mostra só elas.
+         */
         get: operations["list_stories_api_stories_get"];
         put?: never;
         /**
@@ -365,6 +435,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stories/{ref}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive
+         * @description Arquiva (some do Painel e da lista; nada é apagado) ou volta.
+         */
+        post: operations["archive_api_stories__ref__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stories/{ref}/lines/{line_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Line
+         * @description Edita o texto e/ou a emoção de uma fala antes de aprovar o roteiro: versão nova do roteiro,
+         *     só aquela fala é gravada de novo.
+         */
+        post: operations["edit_line_api_stories__ref__lines__line_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stories/{ref}/retry": {
         parameters: {
             query?: never;
@@ -389,7 +500,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Series */
+        /**
+         * List Series
+         * @description Sem `archived`, esconde as arquivadas; com, mostra só elas.
+         */
         get: operations["list_series_api_series_get"];
         put?: never;
         /**
@@ -605,6 +719,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/series/{ref}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Proposal
+         * @description "Propor ajustes do arco": o Roteirista da Série lê os roteiros aprovados e propõe mudanças nos
+         *     capítulos seguintes, em segundo plano. Nada muda até você aceitar.
+         */
+        post: operations["request_proposal_api_series__ref__proposal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/proposal/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Proposal
+         * @description A proposta vira uma versão nova da bíblia, já aprovada.
+         */
+        post: operations["accept_proposal_api_series__ref__proposal_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/proposal/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Proposal */
+        post: operations["discard_proposal_api_series__ref__proposal_discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive
+         * @description Arquiva a série e os capítulos dela (somem do Painel; nada é apagado) ou volta.
+         */
+        post: operations["archive_api_series__ref__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/series/{ref}/chapters": {
         parameters: {
             query?: never;
@@ -694,6 +886,30 @@ export interface paths {
          * @description Primeira pergunta, quando ela falhou na criação.
          */
         post: operations["start_api_interviews__ref__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Turn
+         * @description Uma rodada com a mensagem do Entrevistador chegando enquanto é escrita.
+         *
+         *     Responde NDJSON, uma linha por evento: {"type": "delta", "text": <mensagem até agora>},
+         *     {"type": "reset"} (o validador recusou e o modelo recomeçou), {"type": "done", "turn": TurnOut}
+         *     ou {"type": "error", "detail": ...}.
+         */
+        post: operations["stream_turn_api_interviews__ref__stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -833,6 +1049,14 @@ export interface components {
              * @default true
              */
             start: boolean;
+        };
+        /** Archive */
+        Archive: {
+            /**
+             * Archived
+             * @default true
+             */
+            archived: boolean;
         };
         /** ArtifactMeta */
         ArtifactMeta: {
@@ -1234,12 +1458,76 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ClientDetail */
+        ClientDetail: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /**
+             * Draft
+             * @description Ainda tem campos marcados como HIPÓTESE
+             */
+            draft: boolean;
+            profile: components["schemas"]["ClientProfile"];
+            /** Draft Fields */
+            draft_fields: string[];
+            /**
+             * Stories
+             * @description Histórias já feitas para este cliente
+             */
+            stories: number;
+        };
         /** ClientOut */
         ClientOut: {
             /** Slug */
             slug: string;
             /** Name */
             name: string;
+            /**
+             * Draft
+             * @description Ainda tem campos marcados como HIPÓTESE
+             */
+            draft: boolean;
+        };
+        /**
+         * ClientProfile
+         * @description Perfil de marca de um cliente do estúdio. Vai para as instruções de todos os agentes.
+         */
+        ClientProfile: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Audience */
+            audience: string;
+            /** Tone */
+            tone: string;
+            /**
+             * Values
+             * @default []
+             */
+            values: string[];
+            /**
+             * Never
+             * @default []
+             */
+            never: string[];
+            /**
+             * Call To Action
+             * @default
+             */
+            call_to_action: string;
+            /**
+             * Visual Style
+             * @default
+             */
+            visual_style: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
         };
         /** Cost */
         Cost: {
@@ -1253,6 +1541,34 @@ export interface components {
             total_brl: number;
             /** Budget Brl */
             budget_brl: number;
+        };
+        /** CostEstimate */
+        CostEstimate: {
+            /**
+             * Per Chapter Brl
+             * @description Média dos capítulos prontos (None: nenhum pronto ainda)
+             */
+            per_chapter_brl: number | null;
+            /** Based On */
+            based_on: number;
+            /** Low Brl */
+            low_brl: number | null;
+            /** High Brl */
+            high_brl: number | null;
+            /**
+             * Budget Brl
+             * @description Teto de cada capítulo
+             */
+            budget_brl: number;
+        };
+        /** CreateClient */
+        CreateClient: {
+            /**
+             * Slug
+             * @description Identificador do arquivo clients/<slug>.toml
+             */
+            slug: string;
+            profile: components["schemas"]["ClientProfile"];
         };
         /** CreateInterview */
         CreateInterview: {
@@ -1472,6 +1788,19 @@ export interface components {
              */
             auto_revisions: number;
         };
+        /** EditLine */
+        EditLine: {
+            /**
+             * Text
+             * @description O texto novo da fala (vazio = mantém)
+             */
+            text?: string | null;
+            /**
+             * Emotion
+             * @description Como deve soar (vazio = mantém)
+             */
+            emotion?: string | null;
+        };
         /** EventOut */
         EventOut: {
             /** Id */
@@ -1517,6 +1846,22 @@ export interface components {
             series_id: string;
             /** Short Id */
             short_id: string;
+        };
+        /** FreesoundFetch */
+        FreesoundFetch: {
+            /** Query */
+            query: string;
+            /**
+             * Kind
+             * @default sfx
+             * @enum {string}
+             */
+            kind: "sfx" | "music";
+            /**
+             * Limit
+             * @default 3
+             */
+            limit: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1594,6 +1939,17 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** InterviewInput */
+        InterviewInput: {
+            /**
+             * Kind
+             * @default message
+             * @enum {string}
+             */
+            kind: "message" | "decide" | "start";
+            /** Text */
+            text?: string | null;
         };
         /** InterviewItem */
         InterviewItem: {
@@ -1691,6 +2047,28 @@ export interface components {
             /** Problems */
             problems: string[];
         };
+        /** ProposalOut */
+        ProposalOut: {
+            /**
+             * Chapter
+             * @description O roteiro aprovado que motivou a proposta
+             */
+            chapter: number;
+            /** Base Version */
+            base_version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Stale
+             * @description A bíblia mudou depois da proposta: aceitar é recusado
+             */
+            stale: boolean;
+            /** Diff */
+            diff: components["schemas"]["DiffEntry"][];
+        };
         /** Redo */
         Redo: {
             /**
@@ -1698,6 +2076,11 @@ export interface components {
              * @description shot:N, line:ID, ref:Nome, sound ou timeline
              */
             owner: string;
+            /**
+             * Instruction
+             * @description Shot: o que mudar na imagem. Fala: como deve soar
+             */
+            instruction?: string | null;
         };
         /** RestoreBible */
         RestoreBible: {
@@ -1898,6 +2281,8 @@ export interface components {
             bible_status: "idle" | "writing" | "failed";
             /** Approved */
             approved: boolean;
+            /** Archived */
+            archived: boolean;
             /** Cost Brl */
             cost_brl: number;
             /** Next Step */
@@ -1914,6 +2299,20 @@ export interface components {
             bible_markdown: string;
             /** Bible Error */
             bible_error: string;
+            /**
+             * Job Kind
+             * @description O último trabalho do Roteirista da Série
+             * @enum {string}
+             */
+            job_kind: "bible" | "proposal";
+            /** @description Proposta de ajuste do arco esperando Aceitar/Descartar */
+            proposal: components["schemas"]["ProposalOut"] | null;
+            /**
+             * Replan Chapter
+             * @description Capítulo com roteiro aprovado que ainda pode gerar proposta
+             */
+            replan_chapter: number | null;
+            cost_estimate: components["schemas"]["CostEstimate"];
             /** Briefing */
             briefing: {
                 [key: string]: unknown;
@@ -1977,6 +2376,8 @@ export interface components {
             bible_status: "idle" | "writing" | "failed";
             /** Approved */
             approved: boolean;
+            /** Archived */
+            archived: boolean;
             /** Cost Brl */
             cost_brl: number;
             /** Next Step */
@@ -2220,6 +2621,16 @@ export interface components {
             source_url: string;
             /** Needs Credit */
             needs_credit: boolean;
+            /**
+             * Source
+             * @description manual, freesound ou synth
+             */
+            source: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** StageInfo */
         StageInfo: {
@@ -2347,6 +2758,11 @@ export interface components {
             series: components["schemas"]["SeriesRef"] | null;
             /** Client */
             client: string;
+            /**
+             * Archived
+             * @description Arquivada (ela ou a série dela): fora do Painel
+             */
+            archived: boolean;
             /** Cost Brl */
             cost_brl: number;
             /**
@@ -2508,6 +2924,11 @@ export interface components {
             series: components["schemas"]["SeriesRef"] | null;
             /** Client */
             client: string;
+            /**
+             * Archived
+             * @description Arquivada (ela ou a série dela): fora do Painel
+             */
+            archived: boolean;
             /** Cost Brl */
             cost_brl: number;
             /**
@@ -2785,27 +3206,7 @@ export interface operations {
             };
         };
     };
-    clients_api_clients_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClientOut"][];
-                };
-            };
-        };
-    };
-    sounds_api_sounds_get: {
+    list_sounds_api_sounds_get: {
         parameters: {
             query?: {
                 ids?: string | null;
@@ -2838,6 +3239,196 @@ export interface operations {
             };
         };
     };
+    upload_sound_api_sounds_upload_post: {
+        parameters: {
+            query: {
+                kind: "sfx" | "music";
+                name: string;
+                filename?: string;
+                description?: string;
+                tags?: string;
+                license?: string;
+                author?: string;
+                url?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fetch_freesound_api_sounds_freesound_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreesoundFetch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoundOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_clients_api_clients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientOut"][];
+                };
+            };
+        };
+    };
+    create_client_api_clients_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateClient"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_client_api_clients__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_client_api_clients__slug__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_stories_api_stories_get: {
         parameters: {
             query?: {
@@ -2846,6 +3437,7 @@ export interface operations {
                 series?: string | null;
                 q?: string | null;
                 limit?: number;
+                archived?: boolean;
             };
             header?: never;
             path?: never;
@@ -3428,6 +4020,77 @@ export interface operations {
             };
         };
     };
+    archive_api_stories__ref__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Archive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoryDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_line_api_stories__ref__lines__line_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+                line_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditLine"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoryDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_api_stories__ref__retry_post: {
         parameters: {
             query?: never;
@@ -3465,7 +4128,9 @@ export interface operations {
     };
     list_series_api_series_get: {
         parameters: {
-            query?: never;
+            query?: {
+                archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3479,6 +4144,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SeriesSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3881,6 +4555,134 @@ export interface operations {
             };
         };
     };
+    request_proposal_api_series__ref__proposal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_proposal_api_series__ref__proposal_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_proposal_api_series__ref__proposal_discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_api_series__ref__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Archive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_chapter_api_series__ref__chapters_post: {
         parameters: {
             query?: never;
@@ -4064,6 +4866,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_turn_api_interviews__ref__stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

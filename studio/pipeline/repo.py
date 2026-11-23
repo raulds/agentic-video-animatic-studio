@@ -195,8 +195,13 @@ def story_so_far(s: Session, story: Story) -> str:
     """Resumo dos capítulos anteriores já aprovados, montado dos próprios roteiros (sem custo de API)."""
     if not story.series_id or not story.chapter:
         return ""
+    return series_so_far(s, story.series_id, before=story.chapter)
+
+
+def series_so_far(s: Session, series_id, before: int | None = None) -> str:
+    """O que os roteiros aprovados da série contam (todos, ou só os anteriores a `before`)."""
     parts = []
-    for chapter, script in approved_scripts(s, story.series_id, before=story.chapter):
+    for chapter, script in approved_scripts(s, series_id, before=before):
         scenes = " ".join(f"({sc.number}) {sc.summary}" for sc in script.scenes)
         uses = "; ".join(f"{u.action} [{u.setup_id}] na cena {u.scene}: {u.how}" for u in script.setups)
         parts.append("\n".join(filter(None, [

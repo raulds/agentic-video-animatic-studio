@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from 'react-router'
 import { useDashboard, useHealth } from '../api/hooks'
 import { useEvents } from '../hooks/useEvents'
 import { cn } from '../lib/utils'
+import { NotificationsButton } from './NotificationsButton'
 import { SystemIndicator } from './SystemIndicator'
 import { LinkButton } from './ui/button'
 
@@ -10,6 +11,8 @@ const NAV = [
   { to: '/', label: 'Painel', end: true },
   { to: '/historias', label: 'Histórias' },
   { to: '/series', label: 'Séries' },
+  { to: '/sons', label: 'Sons' },
+  { to: '/clientes', label: 'Clientes' },
 ]
 
 export function Layout() {
@@ -43,6 +46,7 @@ export function Layout() {
               waiting ? 'bg-indigo-600 font-medium text-white hover:bg-indigo-700' : 'text-zinc-500 hover:bg-zinc-100')}>
               Esperando você ({waiting})
             </Link>
+            <NotificationsButton />
             <SystemIndicator />
             <LinkButton to="/nova"><Plus /> Nova história</LinkButton>
           </div>

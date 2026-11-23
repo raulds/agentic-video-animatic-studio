@@ -122,9 +122,12 @@ def render_task(job_id: str) -> None:
 
 
 @dramatiq.actor(queue_name="series", time_limit=10 * 60_000, max_retries=0)
-def series_task(series_id: str, feedback: str | None = None) -> None:
-    """Escreve ou revisa a bíblia de uma série (pedido pela interface; a CLI escreve na hora)."""
+def series_task(series_id: str, feedback: str | None = None, kind: str = "bible") -> None:
+    """Escreve ou revisa a bíblia de uma série, ou prepara uma proposta de ajuste do arco (`kind`).
+
+    Pedido pela interface; a CLI escreve a bíblia na hora.
+    """
     import uuid
 
     from studio.pipeline import development
-    development.run_bible_job(uuid.UUID(series_id), feedback)
+    development.run_bible_job(uuid.UUID(series_id), feedback, kind)

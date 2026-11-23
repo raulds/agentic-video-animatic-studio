@@ -72,8 +72,8 @@ def no_queue(monkeypatch):
     for actor in ("agent_task", "image_task", "audio_task", "render_task"):
         monkeypatch.setattr(getattr(tasks, actor), "send", lambda *a, **k: None)
     # a bíblia é escrita na hora (o worker da fila "series" faria a mesma coisa)
-    monkeypatch.setattr(tasks.series_task, "send",
-                        lambda sid, feedback=None: development.run_bible_job(uuid.UUID(sid), feedback))
+    monkeypatch.setattr(tasks.series_task, "send", lambda sid, feedback=None, kind="bible":
+                        development.run_bible_job(uuid.UUID(sid), feedback, kind))
 
 
 @pytest.fixture

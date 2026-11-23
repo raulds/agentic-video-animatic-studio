@@ -5,10 +5,14 @@ criada na hora e a bíblia é escrita em segundo plano (fila "series"); a interf
 eventos series.bible.*.
 """
 
+import asyncio
+import json
 import logging
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
 
 from studio.api import schemas as S
@@ -20,6 +24,7 @@ from studio.schemas.interview import StorySheet
 
 router = APIRouter(prefix="/interviews", tags=["entrevistas"])
 log = logging.getLogger(__name__)
+_BACKGROUND: set[asyncio.Task] = set()
 REVISED_SHEET = "A ficha mudou na entrevista: atualize a bíblia para refletir a ficha nova."
 
 
@@ -88,6 +93,61 @@ def start(ref: str):
     with session() as s:
         idea = s.get(Interview, interview_id).idea
     return _turn(interview_id, development.first_message(idea))
+
+
+def _input_text(interview_id, body: S.InterviewInput) -> str:
+    if body.kind == "decide":
+        return development.DECIDE_TEXT
+    if body.kind == "start":
+        with session() as s:
+            return development.first_message(s.get(Interview, interview_id).idea)
+    if not (body.text or "").strip():
+        raise HTTPException(422, "Escreva a mensagem.")
+    return body.text.strip()
+
+
+@router.post("/{ref}/stream")
+async def stream_turn(ref: str, body: S.InterviewInput):
+    """Uma rodada com a mensagem do Entrevistador chegando enquanto é escrita.
+
+    Responde NDJSON, uma linha por evento: {"type": "delta", "text": <mensagem até agora>},
+    {"type": "reset"} (o validador recusou e o modelo recomeçou), {"type": "done", "turn": TurnOut}
+    ou {"type": "error", "detail": ...}.
+    """
+    interview_id = await run_in_threadpool(_id, ref)
+    text = await run_in_threadpool(_input_text, interview_id, body)
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def on_message(message: str, restarted: bool) -> None:
+        if restarted:
+            await queue.put({"type": "reset"})
+        await queue.put({"type": "delta", "text": message})
+
+    async def work() -> None:
+        try:
+            turn = await development.interview_turn_stream(interview_id, text, on_message)
+            detail = await run_in_threadpool(_detail, interview_id)
+            out = S.TurnOut(message=turn.message, options=turn.options, ready=turn.ready, interview=detail)
+            await queue.put({"type": "done", "turn": out.model_dump(mode="json")})
+        except Exception as e:      # rede/API: a conversa fica salva até a última rodada
+            log.exception("entrevista %s", interview_id)
+            await queue.put({"type": "error", "detail": f"Erro ao falar com o Entrevistador: {e}. Tente de novo."})
+
+    async def lines():
+        task = asyncio.create_task(work())
+        try:
+            while True:
+                event = await queue.get()
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] in ("done", "error"):
+                    break
+        finally:
+            if not task.done():      # o navegador fechou: a rodada termina e é salva mesmo assim
+                _BACKGROUND.add(task)
+                task.add_done_callback(_BACKGROUND.discard)
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.post("/{ref}/decide", response_model=S.TurnOut)

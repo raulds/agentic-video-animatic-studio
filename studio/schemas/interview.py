@@ -84,14 +84,15 @@ class StorySheet(BaseModel):
 
 
 class InterviewTurn(BaseModel):
-    """Saída do Entrevistador a cada rodada."""
+    """Saída do Entrevistador a cada rodada. A mensagem vem primeiro: é ela que aparece na tela
+    enquanto o modelo escreve (a ficha chega logo depois)."""
 
-    sheet: StorySheet = Field(description="A ficha atualizada com o que o usuário decidiu até agora. "
-                              "Pode deixar vazio o que não mudou")
     message: str = Field(description="O que você diz ao usuário: um comentário curto sobre a resposta "
                          "e a próxima pergunta (com opções quando ajudar), ou o resumo final")
     options: list[str] = Field([], description="De 2 a 4 respostas curtas (até ~8 palavras cada) que o usuário "
                                "pode clicar para responder à pergunta atual. Vazio se a pergunta é aberta ou "
                                "na mensagem final")
+    sheet: StorySheet = Field(description="A ficha atualizada com o que o usuário decidiu até agora. "
+                              "Pode deixar vazio o que não mudou")
     ready: bool = Field(description="True só quando a ficha está completa E o usuário confirmou que "
                         "pode escrever a bíblia")

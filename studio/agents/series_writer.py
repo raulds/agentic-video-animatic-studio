@@ -4,6 +4,7 @@ A bíblia traz os pontos principais, o esquema do arco longo, o esquema do arco 
 e os tropos. Uma história avulsa é uma série de 1 capítulo.
 """
 
+import math
 from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -50,6 +51,7 @@ def context(ctx: RunContext[SeriesDeps]) -> str:
             f"Ideia inicial: {d.idea}",
             f"Capítulos: {d.chapters} | Duração de cada capítulo: ~{d.chapter_duration_s}s | "
             f"Plataforma: {d.platform} | Formato: {d.format}",
+            "Plantações: de {} a {}.".format(*setup_range(d.chapters)),
             "É uma HISTÓRIA AVULSA (1 capítulo): o arco longo é a transformação do protagonista dentro "
             "dela, e plantação e colheita acontecem no mesmo vídeo." if d.chapters == 1 else "",
             f"Observações: {d.notes}" if d.notes else "",
@@ -99,6 +101,16 @@ def preserve(previous: SeriesBible, bible: SeriesBible, locked: list[int]) -> Se
     return bible.model_copy(update={"chapters": chapters, "setups": list(setups.values())})
 
 
+def setup_range(n: int) -> tuple[int, int]:
+    """Quantas plantações a série deve ter: cresce com o número de capítulos (temporada longa bem amarrada).
+
+    1 capítulo: 1 a 2 · até 6: 2 a 4 · depois, de ~1 a cada 3 capítulos até ~2 a cada 3.
+    """
+    if n == 1:
+        return 1, 2
+    return max(2, math.ceil(n / 3)), max(4, math.ceil(n * 2 / 3))
+
+
 def problems(bible: SeriesBible, n: int, previous: SeriesBible | None = None,
              locked: list[int] | None = None) -> list[str]:
     """Regras objetivas da bíblia (vale para a saída do agente e para a bíblia depois de `preserve`)."""
@@ -121,7 +133,7 @@ def problems(bible: SeriesBible, n: int, previous: SeriesBible | None = None,
     if not 1 <= len(bible.tropes) <= 3:
         out.append("Escolha de 1 a 3 tropos e diga se cada um é seguido ou subvertido.")
 
-    low, high = (1, 2) if n == 1 else (2, 4)
+    low, high = setup_range(n)
     if locked and n - max(locked) < 2:
         low = 0      # quase tudo já foi produzido: não sobra espaço para plantar e colher algo novo
     if not low <= len(bible.setups) <= high:

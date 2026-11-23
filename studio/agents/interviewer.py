@@ -4,12 +4,15 @@ Roda uma vez por resposta do usuário, com o histórico da conversa (`message_hi
 vai nas instruções a cada rodada, e o validador junta a ficha nova com a anterior: o que o agente
 devolver vazio não apaga o que já estava decidido. Quem decide se a ficha está completa é o código
 (`StorySheet.missing`), não o modelo.
+
+A saída é JSON nativo do modelo (NativeOutput), e não uma chamada de ferramenta: assim o texto chega
+aos poucos e a interface mostra a mensagem enquanto ela é escrita (`event_stream_handler`).
 """
 
 from dataclasses import dataclass
 
-from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from studio.llm import creative_model, load_prompt
 from studio.schemas import ClientProfile
@@ -24,7 +27,7 @@ class InterviewDeps:
 
 interviewer = Agent(
     deps_type=InterviewDeps,
-    output_type=InterviewTurn,
+    output_type=NativeOutput(InterviewTurn),
     instructions=load_prompt("interviewer"),
     retries=2,
     name="interviewer",
@@ -38,6 +41,8 @@ def context(ctx: RunContext[InterviewDeps]) -> str:
 
 @interviewer.output_validator
 def validate(ctx: RunContext[InterviewDeps], turn: InterviewTurn) -> InterviewTurn:
+    if ctx.partial_output:
+        return turn
     if not turn.message.strip():
         raise ModelRetry("Escreva a mensagem para o usuário em `message`.")
     sheet = ctx.deps.sheet.merge(turn.sheet)
@@ -49,6 +54,24 @@ def validate(ctx: RunContext[InterviewDeps], turn: InterviewTurn) -> InterviewTu
     return turn.model_copy(update={"sheet": sheet, "options": [] if turn.ready else options})
 
 
-async def run(deps: InterviewDeps, user_message: str, history: list[ModelMessage] | None):
+def is_legacy(history: list[ModelMessage]) -> bool:
+    """Histórico do tempo em que a saída era uma ferramenta (final_result): não serve para NativeOutput."""
+    return any(getattr(p, "tool_name", None) == "final_result" for m in history for p in m.parts)
+
+
+def history_from_transcript(transcript: list[dict]) -> list[ModelMessage]:
+    """Remonta o histórico só com a conversa (a ficha atual vai nas instruções de qualquer jeito)."""
+    out: list[ModelMessage] = []
+    for item in transcript:
+        if item["role"] == "user":
+            out.append(ModelRequest(parts=[UserPromptPart(item["text"])]))
+        else:
+            out.append(ModelResponse(parts=[TextPart(InterviewTurn(
+                message=item["text"], options=item.get("options") or [], sheet=StorySheet(),
+                ready=False).model_dump_json())]))
+    return out
+
+
+async def run(deps: InterviewDeps, user_message: str, history: list[ModelMessage] | None, event_stream_handler=None):
     return await interviewer.run(user_message, deps=deps, message_history=history or None,
-                                 model=creative_model(deps))
+                                 model=creative_model(deps), event_stream_handler=event_stream_handler)

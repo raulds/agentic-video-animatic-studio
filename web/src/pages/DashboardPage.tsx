@@ -1,8 +1,8 @@
-import { ArrowRight, RotateCcw } from 'lucide-react'
+import { Archive, ArrowRight, RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { Schemas } from '../api/client'
-import { useDashboard, useRetry } from '../api/hooks'
+import { useArchiveStory, useDashboard, useRetry } from '../api/hooks'
 import { Empty, ErrorState, Loading, PageTitle, Section } from '../components/States'
 import { StatusBadge } from '../components/StatusBadge'
 import { Badge } from '../components/ui/badge'
@@ -114,6 +114,10 @@ export function DashboardPage() {
       <Section title="Séries" count={series.length}>
         {series.length ? <SeriesTable series={series} /> : <Empty>Nenhuma série ainda.</Empty>}
       </Section>
+      <p className="text-xs text-zinc-500">
+        O que foi arquivado não aparece aqui: veja em <Link className="text-indigo-700 hover:underline" to="/historias?arquivadas=1">Histórias</Link> e
+        {' '}<Link className="text-indigo-700 hover:underline" to="/series">Séries</Link> ("Mostrar arquivadas").
+      </p>
     </>
   )
 }
@@ -139,6 +143,7 @@ function WaitingCard({ item }: { item: Schemas['WaitingItem'] }) {
 
 function ProblemCard({ item }: { item: Schemas['ProblemItem'] }) {
   const retry = useRetry(item.story.short_id)
+  const archive = useArchiveStory(item.story.short_id)
   const [budget, setBudget] = useState(Math.ceil(item.budget_brl + 4))
   return (
     <Card className="flex flex-col gap-3 border-amber-200 p-4">
@@ -159,6 +164,10 @@ function ProblemCard({ item }: { item: Schemas['ProblemItem'] }) {
           </>
         ) : null}
         <LinkButton size="sm" variant="outline" to={`/historias/${item.story.short_id}`}>Abrir</LinkButton>
+        {item.kind !== 'reviewer' ? (
+          <Button size="sm" variant="ghost" className="ml-auto" title="Some do Painel (nada é apagado)" disabled={archive.isPending}
+            onClick={() => archive.mutate(true)}><Archive /> Arquivar</Button>
+        ) : null}
       </div>
     </Card>
   )

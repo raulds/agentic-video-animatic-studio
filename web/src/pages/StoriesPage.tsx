@@ -16,7 +16,10 @@ const STATUSES = [['running', 'Em andamento'], ['awaiting_approval', 'Esperando 
 
 export function StoriesPage() {
   const [params, setParams] = useSearchParams()
-  const filters = { status: params.get('status') ?? '', stage: params.get('stage') ?? '', series: params.get('series') ?? '', q: params.get('q') ?? '' }
+  const filters = {
+    status: params.get('status') ?? '', stage: params.get('stage') ?? '', series: params.get('series') ?? '', q: params.get('q') ?? '',
+    archived: params.get('arquivadas') === '1',
+  }
   const stories = useStories(filters)
   const series = useSeriesList()
   const set = (key: string, value: string) => {
@@ -44,9 +47,12 @@ export function StoriesPage() {
           <option value="">Todas as séries</option>
           {series.data?.map((s) => <option key={s.id} value={s.short_id}>{s.title}</option>)}
         </Select>
+        <label className="flex items-center gap-2 px-2 text-sm text-zinc-600">
+          <input type="checkbox" checked={filters.archived} onChange={(e) => set('arquivadas', e.target.checked ? '1' : '')} /> Mostrar arquivadas
+        </label>
       </div>
       {stories.isLoading ? <Loading /> : stories.error ? <ErrorState error={stories.error} /> : !stories.data?.length ? (
-        <Empty>Nenhuma história com esses filtros.</Empty>
+        <Empty>{filters.archived ? 'Nenhuma história arquivada com esses filtros.' : 'Nenhuma história com esses filtros.'}</Empty>
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full text-sm">

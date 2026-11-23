@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { systemNotify } from '../lib/notifications'
 
 export type StudioEvent = {
   stream_id: string
@@ -55,21 +56,33 @@ export function useEvents(): { connected: boolean } {
     })
 
     function notify(event: StudioEvent) {
-      if (event.type.startsWith('series.bible.')) {
+      if (event.type.startsWith('series.')) {
         const series = event.entity_id.slice(0, 8)
-        const open = { label: 'Abrir', onClick: () => navigate(`/series/${series}`) }
-        if (event.type === 'series.bible.completed') toast.success('Bíblia pronta para sua aprovação', { description: series, action: open })
-        if (event.type === 'series.bible.failed') toast.error('A bíblia não pôde ser escrita', { description: String(event.payload.error ?? ''), action: open })
+        const go = () => navigate(`/series/${series}`)
+        const open = { label: 'Abrir', onClick: go }
+        const say = (title: string, kind: 'success' | 'error' = 'success', description = series) => {
+          toast[kind](title, { description, action: open })
+          systemNotify(title, description, go)
+        }
+        if (event.type === 'series.bible.completed') say('Bíblia pronta para sua aprovação')
+        if (event.type === 'series.bible.failed') say('A bíblia não pôde ser escrita', 'error', String(event.payload.error ?? series))
+        if (event.type === 'series.proposal.completed') say('Proposta de ajuste do arco pronta')
+        if (event.type === 'series.proposal.failed') say('A proposta de ajuste não pôde ser feita', 'error', String(event.payload.error ?? series))
         return
       }
       const short = event.story_id.slice(0, 8)
-      const open = { label: 'Abrir', onClick: () => navigate(`/historias/${short}`) }
+      const go = () => navigate(`/historias/${short}`)
+      const open = { label: 'Abrir', onClick: go }
       if (event.type === 'story.awaiting_approval') {
-        toast(WAITING[String(event.payload.stage)] ?? 'Esperando sua aprovação', { description: short, action: open })
+        const title = WAITING[String(event.payload.stage)] ?? 'Esperando sua aprovação'
+        toast(title, { description: short, action: open })
+        systemNotify(title, short, go)
       } else if (event.type === 'story.budget.exceeded') {
         toast.warning('Orçamento atingido', { description: short, action: open })
+        systemNotify('Orçamento atingido', short, go)
       } else if (event.type === 'story.failed') {
         toast.error('A produção parou por um erro', { description: short, action: open })
+        systemNotify('A produção parou por um erro', short, go)
       }
     }
 

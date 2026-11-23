@@ -8,6 +8,7 @@ dependem da CLI: a futura UI web usa as mesmas.
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_core import to_jsonable_python
@@ -88,15 +89,18 @@ def start_interview(client_id: uuid.UUID, idea: str, options: dict, prefill: Sto
         return iv.id
 
 
-def interview_turn(interview_id: uuid.UUID, text: str) -> InterviewTurn:
-    """Uma rodada: a sua mensagem vai para o Entrevistador, que atualiza a ficha e responde."""
-    observability.setup("cli")
+def _load_turn(interview_id: uuid.UUID) -> tuple[InterviewDeps, list | None]:
     with session() as s:
         iv = s.get(Interview, interview_id)
         client = ClientProfile.model_validate(s.get(Client, iv.client_id).profile)
         sheet = StorySheet.model_validate(iv.sheet)
         history = ModelMessagesTypeAdapter.validate_python(iv.messages) if iv.messages else None
-    result = asyncio.run(interviewer.run(InterviewDeps(client=client, sheet=sheet), text, history))
+        if history and interviewer.is_legacy(history):
+            history = interviewer.history_from_transcript(iv.transcript)
+    return InterviewDeps(client=client, sheet=sheet), history
+
+
+def _save_turn(interview_id: uuid.UUID, text: str, result) -> InterviewTurn:
     turn = result.output
     with session() as s:
         iv = s.get(Interview, interview_id, with_for_update=True)
@@ -107,6 +111,50 @@ def interview_turn(interview_id: uuid.UUID, text: str) -> InterviewTurn:
         iv.cost_usd += _cost(result)
         iv.status = "open"
     return turn
+
+
+def interview_turn(interview_id: uuid.UUID, text: str) -> InterviewTurn:
+    """Uma rodada: a sua mensagem vai para o Entrevistador, que atualiza a ficha e responde."""
+    observability.setup("cli")
+    deps, history = _load_turn(interview_id)
+    result = asyncio.run(interviewer.run(deps, text, history))
+    return _save_turn(interview_id, text, result)
+
+
+async def interview_turn_stream(interview_id: uuid.UUID, text: str, on_message) -> InterviewTurn:
+    """A mesma rodada, avisando `on_message(texto_até_agora, nova_tentativa)` enquanto a mensagem é escrita.
+
+    `nova_tentativa` é True quando o validador recusou a saída e o modelo começou de novo.
+    """
+    from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+    from pydantic_core import from_json
+    from starlette.concurrency import run_in_threadpool
+
+    deps, history = await run_in_threadpool(_load_turn, interview_id)
+    attempts = 0
+
+    async def handler(ctx, stream):
+        nonlocal attempts
+        buffer, sent = "", ""
+        async for event in stream:
+            if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                buffer += event.part.content
+            elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                buffer += event.delta.content_delta
+            else:
+                continue
+            try:
+                message = from_json(buffer, allow_partial="trailing-strings").get("message")
+            except ValueError:
+                continue
+            if isinstance(message, str) and message != sent:
+                if not sent:
+                    attempts += 1
+                await on_message(message, attempts > 1 and not sent)
+                sent = message
+
+    result = await interviewer.run(deps, text, history, handler)
+    return await run_in_threadpool(_save_turn, interview_id, text, result)
 
 
 DECIDE_TEXT = "Decida você este ponto: escolha a melhor opção, diga qual e siga para o próximo."
@@ -240,42 +288,141 @@ def _save_version(series_id, bible: SeriesBible, author: str, note: str) -> str:
 
 def request_bible(series_id: uuid.UUID, feedback: str | None = None) -> None:
     """API: escreve (ou revisa) a bíblia em segundo plano, na fila "series"."""
+    _request_job(series_id, "bible", feedback=feedback)
+
+
+def _request_job(series_id: uuid.UUID, kind: str, **job) -> None:
     with session() as s:
         se = s.get(Series, series_id, with_for_update=True)
         if se.bible_status == "writing":
-            raise DevelopmentError("A bíblia já está sendo escrita; espere terminar.")
+            raise DevelopmentError("O Roteirista da Série já está trabalhando nesta série; espere terminar.")
         se.bible_status, se.bible_error = "writing", ""
-        se.bible_job = {"feedback": feedback}
-    events.publish("series.bible.requested", "", entity_id=str(series_id), feedback=feedback or "")
+        se.bible_job = {"kind": kind, **job}
+    events.publish(f"series.{kind}.requested", "", entity_id=str(series_id), **{k: v or "" for k, v in job.items()})
     from studio import tasks     # import tardio: o broker só é configurado quando necessário
-    tasks.series_task.send(str(series_id), feedback)
+    tasks.series_task.send(str(series_id), job.get("feedback"), kind)
 
 
 def retry_bible(series_id: uuid.UUID) -> None:
-    """Depois de uma falha ao escrever a bíblia: repete o último pedido."""
+    """Depois de uma falha (bíblia ou proposta de ajuste): repete o último pedido."""
     with session() as s:
         se = s.get(Series, series_id)
         if se.bible_status != "failed":
-            raise DevelopmentError("A última escrita da bíblia não falhou.")
-        feedback = (se.bible_job or {}).get("feedback")
+            raise DevelopmentError("O último trabalho do Roteirista da Série não falhou.")
+        job = dict(se.bible_job or {})
         se.bible_status = "idle"
-    request_bible(series_id, feedback)
+    if job.get("kind") == "proposal":
+        request_proposal(series_id)
+    else:
+        request_bible(series_id, job.get("feedback"))
 
 
-def run_bible_job(series_id: uuid.UUID, feedback: str | None) -> None:
-    """O que o worker faz: escreve a bíblia e marca o resultado (sem retentativa automática)."""
-    events.publish("series.bible.started", "", entity_id=str(series_id))
+def run_bible_job(series_id: uuid.UUID, feedback: str | None, kind: str = "bible") -> None:
+    """O que o worker faz: escreve a bíblia (ou a proposta de ajuste) e marca o resultado.
+
+    Sem retentativa automática: uma falha vira o botão Tentar de novo.
+    """
+    events.publish(f"series.{kind}.started", "", entity_id=str(series_id))
     try:
-        write_bible(series_id, feedback)
+        if kind == "proposal":
+            write_proposal(series_id)
+        else:
+            write_bible(series_id, feedback)
     except Exception as e:
         with session() as s:
             se = s.get(Series, series_id)
             se.bible_status, se.bible_error = "failed", f"{type(e).__name__}: {e}"[:2000]
-        events.publish("series.bible.failed", "", entity_id=str(series_id), error=str(e)[:500])
+        events.publish(f"series.{kind}.failed", "", entity_id=str(series_id), error=str(e)[:500])
         return
     with session() as s:
         s.get(Series, series_id).bible_status = "idle"
-    events.publish("series.bible.completed", "", entity_id=str(series_id))
+    events.publish(f"series.{kind}.completed", "", entity_id=str(series_id))
+
+
+# ------------------------------------------------------------------ replanejamento do arco (sob demanda)
+
+REPLAN = ("Replanejamento: o roteiro do capítulo {n} foi aprovado. Abaixo, o que os roteiros aprovados "
+          "contam de fato. Ajuste os capítulos {first} a {total} (resumo, caso, avanço do arco longo, gancho, "
+          "final) e as plantações ainda não colhidas para acompanhar o que aconteceu: personagens, viradas, "
+          "o que foi plantado e como. Mude só o necessário e mantenha o resto da bíblia.\n\n{so_far}")
+
+
+def replan_chapter(s, series_id) -> int | None:
+    """O último capítulo com roteiro aprovado que ainda tem capítulos depois dele na bíblia."""
+    se = s.get(Series, series_id)
+    approved = [n for n, _ in repo.approved_scripts(s, series_id)]
+    total = len((se.bible or {}).get("chapters", []))
+    return max(approved) if approved and max(approved) < total else None
+
+
+def request_proposal(series_id: uuid.UUID) -> None:
+    """"Propor ajustes do arco": o Roteirista da Série lê os roteiros aprovados e propõe mudanças nos
+    capítulos seguintes. A proposta não muda a bíblia até você aceitar."""
+    with session() as s:
+        se = s.get(Series, series_id)
+        if not se.bible or not se.approved:
+            raise DevelopmentError("Aprove a bíblia antes de pedir ajustes do arco.")
+        if (n := replan_chapter(s, series_id)) is None:
+            raise DevelopmentError("Ainda não há roteiro aprovado com capítulos depois dele para ajustar.")
+    _request_job(series_id, "proposal", chapter=n)
+
+
+def write_proposal(series_id: uuid.UUID) -> None:
+    observability.setup("cli")
+    with session() as s:
+        se = s.get(Series, series_id)
+        n = replan_chapter(s, series_id)
+        if n is None:
+            raise DevelopmentError("Não há mais capítulos para ajustar.")
+        bible = SeriesBible.model_validate(se.bible)
+        feedback = REPLAN.format(n=n, first=n + 1, total=len(bible.chapters), so_far=repo.series_so_far(s, series_id))
+        client = ClientProfile.model_validate(s.get(Client, se.client_id).profile)
+        b = se.briefing
+        deps = SeriesDeps(
+            client=client, idea=b["idea"], chapters=len(bible.chapters), chapter_duration_s=b["duration"],
+            platform=b["platform"], format=b["format"], notes=b.get("notes", ""),
+            sheet=StorySheet.model_validate(b["sheet"]) if b.get("sheet") else None,
+            previous=bible, feedback=feedback, locked=_locked(s, series_id))
+        base_version = se.bible_version
+    result = asyncio.run(series_writer.run(deps))
+    with session() as s:
+        se = s.get(Series, series_id, with_for_update=True)
+        se.cost_usd += _cost(result)
+        se.proposal = {"status": "pending", "chapter": n, "base_version": base_version,
+                       "bible": result.output.model_dump(mode="json"),
+                       "created_at": datetime.now(UTC).isoformat()}
+
+
+def accept_proposal(series_id: uuid.UUID) -> str:
+    """A proposta vira uma versão nova, já aprovada (você aprovou ao aceitar a diferença)."""
+    with session() as s:
+        se = s.get(Series, series_id)
+        proposal = dict(se.proposal or {})
+        if proposal.get("status") != "pending":
+            raise DevelopmentError("Não há proposta de ajuste esperando.")
+        if proposal["base_version"] != se.bible_version:
+            raise DevelopmentError(f"A bíblia mudou desde a proposta (v{proposal['base_version']} → "
+                                   f"v{se.bible_version}). Descarte e peça outra.")
+        if se.bible_status == "writing":
+            raise DevelopmentError("O Roteirista da Série está trabalhando nesta série; espere terminar.")
+    bible, found = check_bible(series_id, proposal["bible"])
+    if found:
+        raise BibleInvalid(found)
+    path = _save_version(series_id, bible, "agent", f"Replanejamento depois do capítulo {proposal['chapter']}")
+    approve_bible(series_id, start=False)
+    with session() as s:
+        se = s.get(Series, series_id, with_for_update=True)
+        se.proposal = {**proposal, "status": "accepted", "bible": None}
+    events.publish("series.proposal.accepted", "", entity_id=str(series_id))
+    return path
+
+
+def discard_proposal(series_id: uuid.UUID) -> None:
+    with session() as s:
+        se = s.get(Series, series_id, with_for_update=True)
+        if (se.proposal or {}).get("status") != "pending":
+            raise DevelopmentError("Não há proposta de ajuste esperando.")
+        se.proposal = {**se.proposal, "status": "discarded", "bible": None}
 
 
 # ------------------------------------------------------------------ edição manual, versões
@@ -442,6 +589,22 @@ def start_chapter(series_id: uuid.UUID, number: int, force: bool = False) -> uui
         story_id = story.id
     events.publish("story.created", story_id, series=str(series_id), chapter=number)
     return story_id
+
+
+# ------------------------------------------------------------------ arquivo
+
+def set_archived(model, ref_id: uuid.UUID, archived: bool) -> None:
+    """Arquiva (some do Painel e das listas, nada é apagado) ou volta. Não arquiva o que está rodando."""
+    with session() as s:
+        obj = s.get(model, ref_id, with_for_update=True)
+        if archived:
+            running = ([obj] if model is Story else
+                       list(s.scalars(select(Story).where(Story.series_id == ref_id))))
+            if any(st.status == "running" for st in running):
+                raise DevelopmentError("Há produção em andamento: espere terminar (ou falhar) para arquivar.")
+            if model is Series and obj.bible_status == "writing":
+                raise DevelopmentError("O Roteirista da Série está trabalhando nesta série; espere terminar.")
+        obj.archived_at = func.now() if archived else None
 
 
 def series_cost_usd(s, series_id) -> float:
