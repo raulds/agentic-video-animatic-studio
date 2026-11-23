@@ -22,33 +22,68 @@ Num terminal, suba os workers e o orquestrador:
 uv run studio up
 ```
 
-Em outro, crie uma história e acompanhe:
+Em outro, comece uma história. Toda história nova começa com uma **entrevista**:
 
 ```bash
-uv run studio new --idea "sua ideia" --duration 40
+uv run studio new                      # ou: uv run studio new --idea "sua ideia"
+```
+
+O **Entrevistador** conversa com você no terminal, uma pergunta por vez, e oferece opções quando você não souber o que responder. Ele preenche a **ficha da história**: formato (avulsa ou série), duração, público, premissa, protagonistas, tom, arco longo, arco curto, plantações, tropos, marca e o que não pode acontecer. O código só deixa a entrevista terminar quando os campos obrigatórios estão preenchidos.
+
+| Comando na entrevista | O que faz |
+|---|---|
+| `/ficha` | Mostra o que já foi decidido e o que falta |
+| `/decide` | Deixa o Entrevistador decidir o ponto atual |
+| `/rascunho` | Encerra agora; o que faltar, o Roteirista decide |
+| `/sair` (ou Ctrl+C) | Pausa; continue com `studio interview resume <id>` |
+
+No fim, o **Roteirista da Série** escreve a **bíblia** a partir da ficha, e o estúdio a mostra e salva em `data/series/<id>/biblia_vN.md`. A bíblia é só narrativa:
+
+- **pontos principais:** logline, premissa, personagens (desejo, obstáculo, arco), tom e mundo;
+- **esquema do arco longo:** começo, virada, crise e desfecho, mais o que avança em cada capítulo;
+- **esquema do arco curto:** as batidas que todo capítulo segue, mais o caso de cada capítulo;
+- **plantações e colheitas:** o que é plantado, onde é reforçado e onde é colhido;
+- **tropos:** cada um seguido ou subvertido.
+
+Visual e voz dos personagens não entram na bíblia: são aprovados no primeiro capítulo em que cada um aparece e ficam fixos no cânone. Uma **história avulsa** é uma série de 1 capítulo, com o mesmo fluxo.
+
+```bash
+uv run studio bible show <série>                # lê a bíblia (✓ marca as plantações já feitas)
+uv run studio bible revise <série> "feedback"   # nova versão (capítulos já produzidos não mudam)
+uv run studio bible approve <série>             # aprova e começa o capítulo 1
+uv run studio interview resume <entrevista>     # volta à entrevista e reescreve a bíblia
+uv run studio interview list | show <id>        # entrevistas, ficha e conversa
+```
+
+Acompanhe a produção:
+
+```bash
 uv run studio watch <id>      # eventos ao vivo
 uv run studio status <id>     # etapa, jobs, versões, tokens, caminho do vídeo
 ```
 
-`<id>` aceita os 8 primeiros caracteres. Use `--images placeholder` para testar sem gastar com imagens.
+`<id>` aceita os 8 primeiros caracteres. Use `--images placeholder` para testar sem gastar com imagens. Para pular a entrevista e a bíblia: `studio new --rapido --idea "sua ideia" --duration 40`.
 
 ## Séries (vários capítulos)
 
 ```bash
-uv run studio series new --idea "sua ideia" --chapters 5 --duration 45   # escreve a bíblia da série
-uv run studio series show <série>                                         # bíblia e andamento
-uv run studio series revise <série> "feedback"                            # nova versão da bíblia
-uv run studio series chapter <série> 1                                    # começa o capítulo 1
+uv run studio series chapter <série> 2                                    # começa o capítulo 2 (bíblia aprovada)
+uv run studio series list
+uv run studio series new --idea "sua ideia" --chapters 5 --duration 45   # modo rápido: bíblia sem entrevista
 ```
 
-A **bíblia da série** (agente Roteirista da Série) fixa personagens (visual e voz), mundo, tom, direção visual, arco da temporada e o resumo de cada capítulo. Cada capítulo vira uma história normal, com aprovações, revisor, custo e orçamento próprios, e todos os agentes recebem a bíblia mais o resumo do capítulo como contexto.
+Cada capítulo vira uma história normal, com aprovações, revisor, custo e orçamento próprios. Todos os agentes recebem a bíblia, o que este capítulo precisa **plantar, reforçar e colher**, e um resumo do **que já aconteceu** (montado dos roteiros aprovados dos capítulos anteriores, sem custo de API).
 
-O que você **aprova** num capítulo vira o **cânone** da série. Ao aprovar o roteiro, as vozes ficam fixas; ao aprovar a arte, ficam fixos o estilo, o visual e a ficha de referência de cada personagem. Os capítulos seguintes herdam tudo isso sem custo, e só personagens novos passam pelos agentes. O cânone aparece em `studio series show`.
+- O **Roteirista** registra no roteiro (`setups`) cada plantação que faz e em que cena; se faltar alguma que a bíblia pede, o validador devolve o roteiro.
+- O **Storyboarder** precisa mostrar cada plantação **visual** em quadro, num shot da cena certa (`setup_ids`).
+- **Revisar a bíblia** no meio da temporada mantém os capítulos já produzidos como estavam; plantação nova só entra em capítulo ainda não produzido. Toda versão nova volta a esperar aprovação.
+
+O que você **aprova** num capítulo vira o **cânone** da série. Ao aprovar o roteiro, as vozes ficam fixas; ao aprovar a arte, ficam fixos o estilo, o visual e a ficha de referência de cada personagem. Os capítulos seguintes herdam tudo isso sem custo, e só personagens novos passam pelos agentes. O cânone aparece em `studio bible show`.
 
 ## Pipeline
 
 ```
-Conceito → Roteiro (+ vozes) ⏸ → Arte ⏸ → Storyboard → Produção (+ Revisor) → Edição → Render ⏸ → Pronto
+Entrevista → Bíblia ⏸ → [por capítulo] Conceito → Roteiro (+ vozes) ⏸ → Arte ⏸ → Storyboard → Produção (+ Revisor) → Edição → Render ⏸ → Pronto
 ```
 
 Nas etapas com ⏸ a história para e espera você:
@@ -66,12 +101,14 @@ Nada é sobrescrito: cada artefato e cada asset ganha uma nova versão no Postgr
 ## Como funciona
 
 - **Agentes** (Pydantic AI, `studio/agents/`) só tomam decisões criativas e devolvem artefatos validados.
+- **Desenvolvimento** (`studio/pipeline/development.py`): entrevista, bíblia, aprovação e início dos capítulos. Roda direto na CLI (é conversa), não nas filas; a futura UI usa as mesmas funções.
 - **Orquestrador** (`studio/pipeline/orchestrator.py`): máquina de estados que lê o estado no Postgres e enfileira só o que falta. É idempotente.
 - **Workers Dramatiq** (`studio/tasks.py`): filas `agents`, `media.image`, `media.audio` e `render`, com retry para 429/5xx.
 - **Eventos** (`studio/events.py`): Redis Streams com consumer groups `orchestrator` e `event-logger` (grava em `event_log`).
 
 | Agente | Arquivo | Saída |
 |---|---|---|
+| Entrevistador | `studio/agents/interviewer.py` | `InterviewTurn` (ficha + próxima pergunta) |
 | Showrunner | `studio/agents/showrunner.py` | `StoryConcept` |
 | Roteirista | `studio/agents/screenwriter.py` | `Script` |
 | Diretor de Arte | `studio/agents/art_director.py` | `StyleBible` |

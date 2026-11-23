@@ -78,7 +78,8 @@ def run_agent(story_id, name: str) -> dict:
                           script=ctx.script, style=ctx.style, series=ctx.series, chapter=ctx.chapter,
                           feedback=feedback or None,
                           previous=json_dump(previous.data) if feedback else None,
-                          fixed_voices=(ctx.canon or {}).get("voices") or None)
+                          fixed_voices=(ctx.canon or {}).get("voices") or None,
+                          previously=ctx.previously)
 
     # Série: o que um capítulo anterior já fixou é herdado sem chamar o agente
     if ctx.canon and not feedback:

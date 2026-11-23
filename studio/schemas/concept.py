@@ -20,11 +20,15 @@ class StoryConcept(BaseModel):
     characters: list[CharacterSketch] = Field(description="1 ou 2 personagens (o Narrador não conta)")
     use_narrator: bool = Field(description="Se a história precisa de um Narrador")
     brand_role: str = Field(description="Como o cliente/produto entra na história, de forma natural")
+    setup: str = Field("", description="Só em história sem bíblia: um detalhe plantado no começo "
+                       "(objeto, fala, hábito) quase sem chamar atenção")
+    payoff: str = Field("", description="Só em história sem bíblia: como esse detalhe volta no desfecho "
+                        "com outro peso")
 
     def as_prompt(self) -> str:
         chars = "\n".join(f"- {c.name} ({c.role}): {c.essence}" for c in self.characters)
         beats = "\n".join(f"{i}. {b}" for i, b in enumerate(self.beats, 1))
-        return "\n".join([
+        return "\n".join(filter(None, [
             "## Conceito aprovado pelo Showrunner",
             f"Título provisório: {self.working_title}",
             f"Premissa: {self.premise}",
@@ -36,4 +40,6 @@ class StoryConcept(BaseModel):
             f"Personagens:\n{chars}",
             f"Narrador: {'sim' if self.use_narrator else 'não'}",
             f"Papel da marca: {self.brand_role}",
-        ])
+            f"Plantação (setup_id 'principal'): {self.setup}" if self.setup else "",
+            f"Colheita: {self.payoff}" if self.payoff else "",
+        ]))

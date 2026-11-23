@@ -48,11 +48,40 @@ def validate_script(ctx: RunContext[StudioDeps], script: Script) -> Script:
         direction = "Encurte" if estimated > target else "Desenvolva mais"
         problems.append(f"Duração estimada {estimated:.0f}s, mas o alvo é {target}s. {direction} o roteiro.")
 
+    problems += setup_problems(ctx.deps, script)
+
     if problems:
         raise ModelRetry("Corrija o roteiro:\n- " + "\n- ".join(problems))
 
     script.assign_line_ids()
     return script
+
+
+def setup_problems(deps: StudioDeps, script: Script) -> list[str]:
+    """As plantações que a bíblia pede para este capítulo (ou o conceito, numa história sem bíblia)
+    precisam estar no roteiro e registradas em `setups`."""
+    problems = []
+    scenes = {s.number for s in script.scenes}
+    for u in script.setups:
+        if u.scene not in scenes:
+            problems.append(f"setups: [{u.setup_id}] aponta para a cena {u.scene}, que não existe.")
+    done = {(u.setup_id, u.action) for u in script.setups}
+
+    if deps.series and deps.chapter:
+        known = {s.id for s in deps.series.setups}
+        if unknown := sorted({u.setup_id for u in script.setups} - known):
+            problems.append(f"setups: ids que não estão na bíblia: {unknown}. Use só os ids da bíblia.")
+        for action, items in deps.series.setups_for(deps.chapter).items():
+            for s in items:
+                if (s.id, action) not in done:
+                    problems.append(f"A bíblia pede que este capítulo {action.upper()} [{s.id}] ({s.what}). "
+                                    f"Faça isso numa cena e registre em setups (action '{action}').")
+    elif deps.concept and deps.concept.setup and deps.concept.payoff:
+        for action in ("planta", "colhe"):
+            if ("principal", action) not in done:
+                problems.append(f"O conceito tem uma plantação; registre em setups o '{action}' "
+                                "(setup_id 'principal') e a cena onde acontece.")
+    return problems
 
 
 async def run(deps: StudioDeps):

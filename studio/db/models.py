@@ -57,6 +57,29 @@ class Series(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class Interview(Base):
+    """A entrevista que abre toda história nova: conversa com o usuário até a ficha ficar completa.
+
+    Guarda a ficha (StorySheet), o histórico do Pydantic AI (para continuar de onde parou) e uma
+    transcrição legível. Ao terminar, vira (ou atualiza) uma série com a bíblia escrita a partir da ficha.
+    """
+
+    __tablename__ = "interview"
+    id: Mapped[uuid.UUID] = _uuid()
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("client.id"))
+    status: Mapped[str] = mapped_column(String(20), default="open")   # open | done
+    idea: Mapped[str] = mapped_column(Text, default="")
+    sheet: Mapped[dict] = mapped_column(JsonB, default=dict)          # StorySheet
+    messages: Mapped[list] = mapped_column(JsonB, default=list)       # histórico do Pydantic AI
+    transcript: Mapped[list] = mapped_column(JsonB, default=list)     # [{"role": "agent"|"user", "text": ...}]
+    options: Mapped[dict] = mapped_column(JsonB, default=dict)        # formato, plataforma, imagens, orçamento
+    series_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("series.id"), index=True)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class Story(Base):
     __tablename__ = "story"
     id: Mapped[uuid.UUID] = _uuid()

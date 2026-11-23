@@ -22,3 +22,4 @@ Sua tarefa: transformar o roteiro aprovado em uma lista de shots.
 - **Estilo:** já foi definido pelo Diretor de Arte (bíblia de estilo acima) e é anexado automaticamente a todo prompt. Deixe `style_guide` vazio. Use a luz e a paleta da bíblia para dar clima a cada shot.
 - **`sfx`:** só sons que somam (porta, notificação, passos, multidão). Descreva em português, curto.
 - `characters` deve conter só nomes de personagens do roteiro que aparecem na imagem.
+- **Plantações visuais** (`setups` do roteiro): o objeto ou gesto precisa estar **em quadro** num shot da cena indicada, de preferência em close ou plano detalhe, descrito no `image_prompt`. Coloque o id em `setup_ids` desse shot. Na plantação, ele aparece de forma natural, sem destaque exagerado; na colheita, ganha o quadro.

@@ -34,3 +34,9 @@ def asset_relpath(story_id, owner: str, version: int, ext: str) -> str:
 
 def absolute(relpath: str) -> Path:
     return (settings.data_dir / relpath).resolve()
+
+
+def series_dir(series_id) -> Path:
+    path = settings.data_dir / "series" / str(series_id)
+    path.mkdir(parents=True, exist_ok=True)
+    return path

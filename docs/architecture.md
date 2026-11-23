@@ -3,7 +3,7 @@
 > Estúdio agêntico para criar histórias em vídeo (formato **animatic**) para Instagram e YouTube.
 > Primeiro cliente: **Revisio**. O estúdio é genérico: cada cliente traz o seu perfil de marca.
 
-Status: **Fases 0 a 4 implementadas**: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams, orquestrador, Revisor com loop de correção, custo e orçamento por história, e Logfire. Também já tem biblioteca de sons (Freesound CC0 e importação manual) com o agente Sonoplasta. Falta a Fase 5 (UI). Ver [README](../README.md).
+Status: **Fases 0 a 4 implementadas**, mais a etapa de **desenvolvimento** (entrevista → bíblia aprovada) antes da produção: agentes, Postgres versionado, checkpoints na CLI, Dramatiq, Redis Streams, orquestrador, Revisor com loop de correção, custo e orçamento por história, e Logfire. Também já tem biblioteca de sons (Freesound CC0 e importação manual) com o agente Sonoplasta. Falta a Fase 5 (UI). Ver [README](../README.md).
 
 Notas da implementação (novembro de 2026):
 - Texto: `gemini-4-hydrogen` com `FallbackModel` para `gemini-3.8-flash`. O `gemini-2.5-pro` não está disponível para chaves novas.
@@ -15,6 +15,9 @@ Notas da implementação (novembro de 2026):
   - Uma tabela `job` (com índice único parcial para jobs ativos) dá a idempotência do orquestrador.
   - O orquestrador roda como processo próprio (`studio orchestrator`), não numa fila Dramatiq.
   - **Séries:** tabela `series` com a bíblia (`SeriesBible`, JSONB) e `story.series_id`/`story.chapter`. A bíblia é escrita de forma síncrona pela CLI (uma chamada) e cada capítulo é uma história normal, cujos agentes recebem a bíblia mais o resumo do capítulo. O **cânone** (`series.canon`) guarda o que os capítulos aprovados fixaram: vozes (ao aprovar o roteiro), estilo, visual de cada personagem e ficha de referência (ao aprovar a arte). Os capítulos seguintes herdam isso sem chamar agente nem gerar imagem; se aparecer personagem novo, só ele passa pelo agente, e o resto é forçado a seguir o cânone (`studio/pipeline/canon.py`). O primeiro a fixar fica.
+  - **Desenvolvimento** (`studio/pipeline/development.py`): toda história nova começa com uma **entrevista**. O agente Entrevistador conversa com o usuário (uma rodada por resposta, com `message_history` salvo na tabela `interview`) e preenche a ficha (`StorySheet`). O código decide quando a ficha está completa (`StorySheet.missing`); o validador recusa `ready` antes disso e junta a ficha nova com a anterior, para nada se perder. Com a ficha, o Roteirista da Série escreve a bíblia, que precisa ser aprovada (`series.approved`) antes de qualquer capítulo começar. Uma história avulsa é uma série de 1 capítulo. A entrevista roda síncrona na CLI, fora das filas.
+  - **Bíblia narrativa:** pontos principais, esquema do arco longo (`season_arc` + `season_progress` por capítulo), esquema do arco curto (`episode_structure` + `episode_case` por capítulo), plantações (`Setup`: planta, reforça, colhe, com capítulos) e tropos (seguido ou subvertido). Visual e voz saíram da bíblia (campos antigos só para leitura, com `SkipJsonSchema`): são definidos no primeiro capítulo e fixados pelo cânone.
+  - **Plantações e continuidade:** cada capítulo recebe o que precisa plantar, reforçar e colher, e um resumo do que já aconteceu, montado dos roteiros aprovados dos capítulos anteriores (`repo.story_so_far`, sem chamar a API). O roteiro declara as plantações em `Script.setups` (validado contra a bíblia) e o storyboard mostra as visuais em `ShotSpec.setup_ids` (validado por cena). Revisar a bíblia preserva no código os capítulos já produzidos e as plantações que eles fizeram (`series_writer.preserve`).
   - O Editor é uma task determinística (o áudio dita o tempo), não um agente.
   - As vozes são gravadas na etapa do roteiro (antes da aprovação), para medir a duração real. Se o vídeo estimado (falas + ~1,1 s por fala) passar 25% do alvo, o orquestrador pede um corte ao Roteirista, até 2 vezes.
   - O Revisor roda na produção, um job `review:shot:<n>` por imagem. Se reprovar, a versão sai de cena e a próxima usa a `fixed_prompt` dele. Depois de 2 reprovações seguidas, a imagem fica e o `status` avisa o humano.
@@ -101,6 +104,8 @@ Tudo isso com **checkpoints humanos** nos pontos criativos importantes.
 
 | Agente | Entrada | Saída (`output_type`) | Modelo sugerido |
 |---|---|---|---|
+| **Entrevistador** | conversa com o usuário + perfil do cliente | `InterviewTurn` (ficha atualizada + próxima pergunta) | Pro |
+| **Roteirista da Série** | ficha da entrevista + perfil do cliente | `SeriesBible` (pontos principais, arcos longo e curto, plantações, tropos) | Pro |
 | **Showrunner** | briefing + perfil do cliente | `StoryConcept` (premissa, tom, público, formato, duração-alvo, gancho) | Pro |
 | **Roteirista** | `StoryConcept` + personagens | `Script` (cenas, falas, narração, indicações de emoção) | Pro |
 | **Diretor de Arte** | `Script` + perfil do cliente | `StyleBible` + `CharacterSheet[]` (descrição visual, prompts de referência, voz) | Pro |

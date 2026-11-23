@@ -21,6 +21,7 @@ class StudioDeps:
     series: SeriesBible | None = None
     chapter: int | None = None
     fixed_voices: dict[str, str] | None = None     # vozes já fixadas pela série (falante → voz)
+    previously: str = ""     # série: resumo dos capítulos anteriores já aprovados
     # Revisão: a versão anterior do artefato (JSON) e o feedback humano sobre ela.
     previous: str | None = None
     feedback: str | None = None
@@ -35,7 +36,14 @@ class StudioDeps:
         ]))
 
     def series_prompt(self) -> str:
-        return self.series.as_prompt(self.chapter) if self.series else ""
+        if not self.series:
+            return ""
+        parts = [self.series.as_prompt(self.chapter)]
+        if self.previously:
+            parts.append("## O que já aconteceu (roteiros aprovados dos capítulos anteriores)\n"
+                         + self.previously + "\n\nNão contradiga nada disso. Pode (e deve) fazer "
+                         "referência ao que o público já viu, mas sem depender disso para entender.")
+        return "\n\n".join(parts)
 
     def revision_prompt(self) -> str:
         if not self.feedback:

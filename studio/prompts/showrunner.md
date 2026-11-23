@@ -11,3 +11,5 @@ Sua tarefa: a partir do briefing e do perfil do cliente, decidir **qual históri
 - **Poucos personagens:** 1 ou 2, com desejos claros. O Narrador é opcional; use quando ele acrescentar humor, ritmo ou contexto.
 - **A marca serve a história.** Ela aparece como parte natural da solução ou do mundo, nunca como propaganda forçada. Respeite tudo o que o cliente NUNCA faz.
 - Pense também no que é **visualmente** interessante: animatic vive de imagens expressivas.
+- **Capítulo de série:** a bíblia já decidiu o caso, o passo do arco longo e as plantações deste capítulo. Seu conceito desenvolve exatamente isso (as batidas seguem a estrutura de todo capítulo) e deixa `setup`/`payoff` vazios.
+- **História sem bíblia:** pense numa plantação simples: um detalhe no começo (objeto, fala, hábito) que volta no desfecho com outro peso (`setup` e `payoff`). É o que faz um vídeo de 40 segundos parecer bem amarrado.

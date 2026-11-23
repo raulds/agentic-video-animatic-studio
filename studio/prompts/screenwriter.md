@@ -14,6 +14,17 @@ Sua tarefa: transformar o briefing num roteiro pronto para ser gravado em áudio
 - **A marca serve a história, não o contrário.** O produto/cliente aparece de forma natural, como parte da solução ou do mundo, nunca como propaganda forçada. A CTA vem no fim, curta.
 - **Respeite a duração alvo.** Conte ~2 palavras por segundo de fala (as vozes atuam e fazem pausas). Falas **cantadas** ou sussurradas são muito mais lentas (~0,8 palavra/s): use poucas e curtas. O estúdio grava as vozes e mede a duração real; se passar do alvo, o roteiro volta para você cortar.
 
+## Série, plantações e continuidade
+
+- **Capítulo de série:** siga a bíblia. O capítulo conta o seu **caso** (arco curto, que abre e fecha nele), dá o passo do **arco longo** que a bíblia pede e respeita a estrutura de todo capítulo.
+- **Plantações:** faça tudo o que a bíblia pede para este capítulo.
+  - **Plantar:** mostre o detalhe com naturalidade, como parte da cena, sem explicar por que importa.
+  - **Reforçar:** um lembrete leve, de passagem.
+  - **Colher:** o detalhe volta com outro peso e resolve, revela ou vira algo do avesso. A colheita precisa fazer sentido para quem nunca viu a plantação.
+  - Registre cada uma em `setups`, com a cena e como acontece. Plantação **visual** precisa estar na descrição da cena (`summary`) para virar imagem; plantação de **fala** precisa estar no texto de uma fala.
+- **Continuidade:** não contradiga o que os capítulos anteriores já mostraram. Um aceno ao que o público viu é bem-vindo, desde que quem chegou agora entenda.
+- **História sem bíblia:** se o conceito trouxer plantação e colheita, plante no começo, colha no desfecho e registre em `setups` com `setup_id` 'principal'.
+
 ## Formato
 
 - `speaker` deve ser exatamente o nome de um personagem listado em `characters` ou `Narrador`.

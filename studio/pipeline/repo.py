@@ -148,6 +148,7 @@ class StoryContext:
     series: SeriesBible | None = None
     chapter: int | None = None
     canon: dict | None = None
+    previously: str = ""      # série: o que os capítulos anteriores aprovados contaram
 
 
 def context(s: Session, story_id) -> StoryContext:
@@ -166,6 +167,7 @@ def context(s: Session, story_id) -> StoryContext:
         series=_series_bible(s, story),
         chapter=story.chapter,
         canon=(s.get(Series, story.series_id).canon or None) if story.series_id else None,
+        previously=story_so_far(s, story),
     )
 
 
@@ -174,3 +176,39 @@ def _series_bible(s: Session, story: Story) -> SeriesBible | None:
         return None
     series = s.get(Series, story.series_id)
     return SeriesBible.model_validate(series.bible) if series and series.bible else None
+
+
+# ------------------------------------------------------------------ séries: o que já aconteceu
+
+def approved_scripts(s: Session, series_id, before: int | None = None) -> list[tuple[int, Script]]:
+    """Roteiros aprovados dos capítulos da série (em ordem), opcionalmente só os anteriores a `before`."""
+    query = (select(Story.chapter, Artifact.data).join(Artifact, Artifact.story_id == Story.id)
+             .where(Story.series_id == series_id, Artifact.kind == "script", Artifact.is_current,
+                    Artifact.approved_at.is_not(None))
+             .order_by(Story.chapter))
+    if before is not None:
+        query = query.where(Story.chapter < before)
+    return [(chapter, Script.model_validate(data)) for chapter, data in s.execute(query).all()]
+
+
+def story_so_far(s: Session, story: Story) -> str:
+    """Resumo dos capítulos anteriores já aprovados, montado dos próprios roteiros (sem custo de API)."""
+    if not story.series_id or not story.chapter:
+        return ""
+    parts = []
+    for chapter, script in approved_scripts(s, story.series_id, before=story.chapter):
+        scenes = " ".join(f"({sc.number}) {sc.summary}" for sc in script.scenes)
+        uses = "; ".join(f"{u.action} [{u.setup_id}] na cena {u.scene}: {u.how}" for u in script.setups)
+        parts.append("\n".join(filter(None, [
+            f"### Capítulo {chapter}: {script.title}", script.logline, f"Cenas: {scenes}",
+            f"Plantações: {uses}" if uses else ""])))
+    return "\n\n".join(parts)
+
+
+def setup_status(s: Session, series_id) -> dict[str, dict[str, list[int]]]:
+    """O que os roteiros aprovados já fizeram com cada plantação: {id: {"planta": [1], ...}}."""
+    out: dict[str, dict[str, list[int]]] = {}
+    for chapter, script in approved_scripts(s, series_id):
+        for u in script.setups:
+            out.setdefault(u.setup_id, {}).setdefault(u.action, []).append(chapter)
+    return out

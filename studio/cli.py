@@ -15,9 +15,10 @@ from sqlalchemy.dialects.postgresql import insert
 from studio import costs, events, storage
 from studio.config import settings
 from studio.db import session
-from studio.db.models import AgentRun, Asset, Client, EventLog, Job, Series, Story
-from studio.pipeline import orchestrator, repo
+from studio.db.models import AgentRun, Asset, Client, EventLog, Interview, Job, Series, Story
+from studio.pipeline import development, orchestrator, repo
 from studio.schemas import Briefing, ClientProfile
+from studio.schemas.interview import StorySheet
 
 app = typer.Typer(help="Revisio Studio: histórias em vídeo (animatic) feitas por agentes.",
                   no_args_is_help=True, add_completion=False)
@@ -54,27 +55,160 @@ def _upsert_client(slug: str) -> uuid.UUID:
 
 @app.command()
 def new(
-    idea: Annotated[str, typer.Option("--idea", "-i", help="A ideia da história")],
+    idea: Annotated[str, typer.Option("--idea", "-i", help="A ideia da história (se faltar, a entrevista pergunta)")] = "",
     client: str = typer.Option("revisio", help="Perfil em clients/<cliente>.toml"),
-    duration: int = typer.Option(40, help="Duração alvo em segundos"),
+    duration: int = typer.Option(None, help="Duração alvo em segundos (a entrevista pergunta se faltar)"),
+    chapters: int = typer.Option(None, help="Número de capítulos (1 = avulsa; a entrevista pergunta se faltar)"),
     format: str = typer.Option("9:16", help="9:16 ou 16:9"),
     platform: str = typer.Option("instagram", help="instagram | youtube_shorts | youtube"),
     notes: str = typer.Option("", help="Observações para os agentes"),
     images: str = typer.Option("gemini", help="gemini (Nano Banana) ou placeholder (sem custo)"),
     review: bool = typer.Option(True, help="--no-review desliga o Revisor (mais barato, sem checagem)"),
-    budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto em reais"),
+    budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto em reais (por capítulo)"),
+    rapido: bool = typer.Option(False, "--rapido", help="Pula a entrevista e a bíblia: história avulsa direto da ideia"),
 ):
-    """Cria uma história. O orquestrador começa o trabalho sozinho."""
-    briefing = Briefing(idea=idea, platform=platform, format=format, target_duration_s=duration, notes=notes)
+    """Começa uma história nova com uma entrevista. Use --rapido para ir direto da ideia à produção."""
     client_id = _upsert_client(client)
+    if rapido:
+        if not idea:
+            raise typer.BadParameter("No modo --rapido, passe a ideia com --idea")
+        briefing = Briefing(idea=idea, platform=platform, format=format, target_duration_s=duration or 40,
+                            notes=notes)
+        with session() as s:
+            story = Story(client_id=client_id, briefing=briefing.model_dump(mode="json"),
+                          options={"images": images, "review": review, "budget_brl": budget}, stage="concept",
+                          status="running")
+            s.add(story)
+            s.flush()
+            sid = story.id
+        events.publish("story.created", sid, idea=idea)
+        typer.echo(f"História {str(sid)[:8]} criada. Acompanhe: uv run studio watch {str(sid)[:8]}")
+        return
+
+    prefill = StorySheet(duration_s=duration, chapters=chapters,
+                         kind=None if chapters is None else ("avulsa" if chapters == 1 else "serie"),
+                         notes=notes)
+    if not idea:
+        idea = typer.prompt("Qual é a ideia da história?")
+    iid = development.start_interview(client_id, idea, {
+        "format": format, "platform": platform, "notes": notes, "images": images, "review": review,
+        "budget_brl": budget}, prefill)
+    typer.echo(f"Entrevista {str(iid)[:8]}. Comandos: /ficha  /decide  /rascunho  /sair  /ajuda\n")
+    _converse(iid, f"A ideia: {idea}")
+
+
+# ------------------------------------------------------------------ entrevista
+
+INTERVIEW_HELP = """Comandos da entrevista:
+  /ficha     mostra o que já foi decidido e o que falta
+  /decide    deixa o Entrevistador decidir o ponto atual
+  /rascunho  encerra agora e escreve a bíblia com o que tem (o que faltar, o Roteirista decide)
+  /sair      pausa (continue depois com: studio interview resume <id>)
+  /ajuda     mostra esta lista"""
+
+
+def _agent_says(text: str) -> None:
+    typer.echo(typer.style("\nEntrevistador: ", bold=True) + text + "\n")
+
+
+def _converse(iid: uuid.UUID, first: str | None = None) -> None:
+    """O laço da conversa no terminal. Termina escrevendo a bíblia, ou pausa com /sair (ou Ctrl+C)."""
+    short = str(iid)[:8]
+    message = first
+    while True:
+        if message is None:
+            try:
+                message = typer.prompt(typer.style("Você", bold=True), prompt_suffix=" › ").strip()
+            except (KeyboardInterrupt, EOFError, typer.Abort):
+                message = "/sair"
+        match message.lower():
+            case "/sair":
+                typer.echo(f"\nEntrevista pausada. Continue com: uv run studio interview resume {short}")
+                return
+            case "/ajuda":
+                typer.echo(INTERVIEW_HELP)
+                message = None
+                continue
+            case "/ficha":
+                with session() as s:
+                    typer.echo("\n" + StorySheet.model_validate(s.get(Interview, iid).sheet).to_text() + "\n")
+                message = None
+                continue
+            case "/rascunho":
+                break
+            case "/decide":
+                message = "Decida você este ponto: escolha a melhor opção, diga qual e siga para o próximo."
+            case "":
+                message = None
+                continue
+        typer.echo(typer.style("…", dim=True))
+        try:
+            turn = development.interview_turn(iid, message)
+        except KeyboardInterrupt:
+            message = "/sair"
+            continue
+        except Exception as e:     # erro de rede/API: a conversa fica salva até a última rodada
+            typer.echo(f"Erro ao falar com o Entrevistador: {e}\nTente de novo, ou /sair para pausar.")
+            message = None
+            continue
+        _agent_says(turn.message)
+        if turn.ready:
+            break
+        message = None
+
+    typer.echo("Escrevendo a bíblia (leva ~1 minuto)...")
+    try:
+        series_id, path = development.finish_interview(iid)
+    except development.DevelopmentError as e:
+        raise typer.BadParameter(str(e)) from e
+    _print_bible(series_id)
+    sid = str(series_id)[:8]
+    typer.echo(f"\nBíblia salva em {path}\n"
+               f"Aprove e comece o capítulo 1: uv run studio bible approve {sid}\n"
+               f"Peça ajustes:                 uv run studio bible revise {sid} \"feedback\"\n"
+               f"Volte à entrevista:           uv run studio interview resume {short}")
+
+
+interview_app = typer.Typer(help="Entrevistas: a conversa que abre toda história nova.", no_args_is_help=True)
+app.add_typer(interview_app, name="interview")
+
+
+@interview_app.command("list")
+def interview_list():
+    """Lista as entrevistas."""
     with session() as s:
-        story = Story(client_id=client_id, briefing=briefing.model_dump(mode="json"),
-                      options={"images": images, "review": review, "budget_brl": budget}, stage="concept", status="running")
-        s.add(story)
-        s.flush()
-        sid = story.id
-    events.publish("story.created", sid, idea=idea)
-    typer.echo(f"História {str(sid)[:8]} criada. Acompanhe: uv run studio watch {str(sid)[:8]}")
+        for iv in s.scalars(select(Interview).order_by(Interview.created_at.desc())):
+            missing = len(StorySheet.model_validate(iv.sheet).missing())
+            state = f"série {str(iv.series_id)[:8]}" if iv.series_id else f"faltam {missing} itens"
+            typer.echo(f"{str(iv.id)[:8]}  {iv.status:<5} {state:<16} {iv.idea[:60]}")
+
+
+@interview_app.command("resume")
+def interview_resume(interview: str):
+    """Continua uma entrevista pausada (ou reabre uma terminada para mudar a bíblia)."""
+    iid = _dev(development.find_interview, interview)
+    with session() as s:
+        transcript = s.get(Interview, iid).transcript
+    for item in transcript[-4:]:
+        if item["role"] == "agent":
+            _agent_says(item["text"])
+        else:
+            typer.echo(typer.style("Você", bold=True) + " › " + item["text"])
+    typer.echo("\n(Retomando. Comandos: /ficha /decide /rascunho /sair /ajuda)")
+    _converse(iid)
+
+
+@interview_app.command("show")
+def interview_show(interview: str):
+    """Mostra a ficha e a conversa inteira."""
+    iid = _dev(development.find_interview, interview)
+    with session() as s:
+        iv = s.get(Interview, iid)
+        typer.echo(StorySheet.model_validate(iv.sheet).to_text() + "\n")
+        for item in iv.transcript:
+            who = "Entrevistador" if item["role"] == "agent" else "Você"
+            typer.echo(f"{who}: {item['text']}\n")
+        typer.echo(f"Custo da entrevista: {costs.brl(iv.cost_usd)}")
 
 
 @app.command("list")
@@ -168,8 +302,9 @@ def show(story: str, what: str = typer.Argument(help="concept | script | audio |
         case "storyboard" if ctx.storyboard:
             for sh in ctx.storyboard.shots:
                 img = assets.get(f"shot:{sh.number}")
+                setups = f" plantações {sh.setup_ids}" if sh.setup_ids else ""
                 typer.echo(f"{sh.number:>2}. [{sh.framing}, {sh.camera.type}, {sh.transition_in}] "
-                           f"falas {sh.line_ids}: {sh.image_prompt[:110]}")
+                           f"falas {sh.line_ids}{setups}: {sh.image_prompt[:110]}")
                 if img:
                     review = img.meta.get("review") or {}
                     verdict = ("" if not review else " ✓ aprovado" if review["approved"]
@@ -253,44 +388,14 @@ def watch(story: str = typer.Argument(None, help="Id da história (vazio = todas
         pass
 
 
-# ------------------------------------------------------------------ séries
+# ------------------------------------------------------------------ séries e bíblia
 
-series_app = typer.Typer(help="Séries: uma bíblia e vários capítulos.", no_args_is_help=True)
-app.add_typer(series_app, name="series")
-
-
-def _find_series(ref: str) -> uuid.UUID:
-    from sqlalchemy import String, cast
-    with session() as s:
-        rows = s.scalars(select(Series.id).where(cast(Series.id, String).like(f"{ref}%"))).all()
-    if len(rows) != 1:
-        raise typer.BadParameter(f"{'Nenhuma' if not rows else 'Mais de uma'} série com id '{ref}'")
-    return rows[0]
-
-
-def _write_bible(series_id: uuid.UUID, feedback: str | None = None) -> None:
-    import asyncio
-    import json
-
-    from studio.agents import series_writer
-    from studio.agents.series_writer import SeriesDeps
-    with session() as s:
-        series = s.get(Series, series_id)
-        client = ClientProfile.model_validate(s.get(Client, series.client_id).profile)
-        b = series.briefing
-        deps = SeriesDeps(client=client, idea=b["idea"], chapters=b["chapters"],
-                          chapter_duration_s=b["duration"], platform=b["platform"], format=b["format"],
-                          notes=b.get("notes", ""), feedback=feedback,
-                          previous=json.dumps(series.bible, ensure_ascii=False) if feedback else None)
-    typer.echo("Escrevendo a bíblia da série (leva ~1 minuto)...")
-    result = asyncio.run(series_writer.run(deps))
-    usage, model = result.usage, result.response.model_name or ""
-    with session() as s:
-        series = s.get(Series, series_id)
-        series.bible = result.output.model_dump(mode="json")
-        series.bible_version += 1
-        series.title = result.output.title
-        series.cost_usd += costs.tokens(model, usage.input_tokens or 0, usage.output_tokens or 0)
+def _dev(fn, *args):
+    """Chama uma função do desenvolvimento e mostra o erro como erro de parâmetro da CLI."""
+    try:
+        return fn(*args)
+    except development.DevelopmentError as e:
+        raise typer.BadParameter(str(e)) from e
 
 
 def _print_bible(series_id: uuid.UUID) -> None:
@@ -299,8 +404,10 @@ def _print_bible(series_id: uuid.UUID) -> None:
         series = s.get(Series, series_id)
         bible = SeriesBible.model_validate(series.bible)
         chapters = {st.chapter: st for st in s.scalars(select(Story).where(Story.series_id == series_id))}
-        typer.echo(f"{bible.as_prompt()}\n")
-        typer.echo(f"Série {str(series_id)[:8]} · bíblia v{series.bible_version} · custo {costs.brl(series.cost_usd)}")
+        typer.echo("\n" + bible.to_markdown(repo.setup_status(s, series_id)))
+        state = "aprovada" if series.approved else "esperando aprovação ⏸"
+        typer.echo(f"Série {str(series_id)[:8]} · bíblia v{series.bible_version} ({state}) · "
+                   f"custo {costs.brl(development.series_cost_usd(s, series_id))}")
         canon = series.canon or {}
         if canon:
             typer.echo(f"Cânone (herdado pelos próximos capítulos): vozes {canon.get('voices', {})}; "
@@ -310,6 +417,42 @@ def _print_bible(series_id: uuid.UUID) -> None:
             st = chapters.get(c.number)
             state = f"história {str(st.id)[:8]} ({STAGE_NAMES[st.stage]}, {st.status})" if st else "não iniciado"
             typer.echo(f"  Capítulo {c.number}: {c.title} — {state}")
+
+
+bible_app = typer.Typer(help="A bíblia da história: ler, pedir ajustes e aprovar.", no_args_is_help=True)
+app.add_typer(bible_app, name="bible")
+
+
+@bible_app.command("show")
+def bible_show(series: str):
+    """Mostra a bíblia (pontos principais, arcos, plantações, tropos) e o andamento dos capítulos."""
+    _print_bible(_dev(development.find_series, series))
+
+
+@bible_app.command("revise")
+def bible_revise(series: str, feedback: str):
+    """Nova versão da bíblia com o seu feedback. Capítulos já produzidos não mudam."""
+    sid = _dev(development.find_series, series)
+    typer.echo("Reescrevendo a bíblia (leva ~1 minuto)...")
+    path = _dev(development.write_bible, sid, feedback)
+    _print_bible(sid)
+    typer.echo(f"\nBíblia salva em {path}\nAprove: uv run studio bible approve {str(sid)[:8]}")
+
+
+@bible_app.command("approve")
+def bible_approve(series: str, start: bool = typer.Option(True, help="--no-start aprova sem começar o capítulo 1")):
+    """Aprova a bíblia e começa o capítulo 1 (se ainda não começou)."""
+    sid = _dev(development.find_series, series)
+    story_id = _dev(development.approve_bible, sid, start)
+    typer.echo("Bíblia aprovada.")
+    if story_id:
+        typer.echo(f"Capítulo 1 começou: história {str(story_id)[:8]}. Acompanhe: uv run studio watch {str(story_id)[:8]}")
+    else:
+        typer.echo(f"Próximo capítulo: uv run studio series chapter {str(sid)[:8]} <número>")
+
+
+series_app = typer.Typer(help="Séries: uma bíblia e vários capítulos.", no_args_is_help=True)
+app.add_typer(series_app, name="series")
 
 
 @series_app.command("new")
@@ -324,7 +467,7 @@ def series_new(
     images: str = typer.Option("gemini", help="gemini ou placeholder"),
     budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto por capítulo, em reais"),
 ):
-    """Cria uma série e escreve a bíblia (personagens, mundo, arco e resumo dos capítulos)."""
+    """Modo rápido: escreve a bíblia direto da ideia, sem entrevista (o normal é `studio new`)."""
     client_id = _upsert_client(client)
     with session() as s:
         series = Series(client_id=client_id, briefing={"idea": idea, "chapters": chapters, "duration": duration,
@@ -333,24 +476,24 @@ def series_new(
         s.add(series)
         s.flush()
         sid = series.id
-    _write_bible(sid)
+    typer.echo("Escrevendo a bíblia da série (leva ~1 minuto)...")
+    path = _dev(development.write_bible, sid)
     _print_bible(sid)
-    typer.echo(f"\nRevise: studio series revise {str(sid)[:8]} \"feedback\"   |   "
-               f"Comece: studio series chapter {str(sid)[:8]} 1")
+    typer.echo(f"\nBíblia salva em {path}\n"
+               f"Revise:  uv run studio bible revise {str(sid)[:8]} \"feedback\"   |   "
+               f"Aprove e comece: uv run studio bible approve {str(sid)[:8]}")
 
 
 @series_app.command("show")
 def series_show(series: str):
-    """Mostra a bíblia e o andamento dos capítulos."""
-    _print_bible(_find_series(series))
+    """Mostra a bíblia e o andamento dos capítulos (o mesmo que `studio bible show`)."""
+    bible_show(series)
 
 
 @series_app.command("revise")
 def series_revise(series: str, feedback: str):
-    """Reescreve a bíblia com o seu feedback (antes de começar os capítulos)."""
-    sid = _find_series(series)
-    _write_bible(sid, feedback)
-    _print_bible(sid)
+    """Reescreve a bíblia com o seu feedback (o mesmo que `studio bible revise`)."""
+    bible_revise(series, feedback)
 
 
 @series_app.command("list")
@@ -359,36 +502,17 @@ def series_list():
     with session() as s:
         for se in s.scalars(select(Series).order_by(Series.created_at.desc())):
             n = s.scalar(select(func.count()).select_from(Story).where(Story.series_id == se.id))
-            typer.echo(f"{str(se.id)[:8]}  {se.title or '(sem bíblia)'}  ·  {n}/{se.briefing['chapters']} capítulos")
+            state = "aprovada" if se.approved else "bíblia ⏸"
+            typer.echo(f"{str(se.id)[:8]}  {se.title or '(sem bíblia)'}  ·  {n}/{se.briefing['chapters']} "
+                       f"capítulos  ·  {state}")
 
 
 @series_app.command("chapter")
 def series_chapter(series: str, number: int):
-    """Começa a produção de um capítulo (vira uma história normal, com a bíblia como contexto)."""
-    from studio.schemas.series import SeriesBible
-    sid = _find_series(series)
-    with session() as s:
-        se = s.get(Series, sid)
-        if not se.bible:
-            raise typer.BadParameter("A série ainda não tem bíblia")
-        if s.scalar(select(Story.id).where(Story.series_id == sid, Story.chapter == number)):
-            raise typer.BadParameter(f"O capítulo {number} já existe")
-        bible = SeriesBible.model_validate(se.bible)
-        outline = bible.chapter(number)
-        b = se.briefing
-        briefing = Briefing(idea=f"Capítulo {number} de {len(bible.chapters)} da série \"{bible.title}\": "
-                                 f"{outline.title}. {outline.summary}",
-                            platform=b["platform"], format=b["format"], target_duration_s=b["duration"],
-                            notes=b.get("notes", ""))
-        story = Story(client_id=se.client_id, briefing=briefing.model_dump(mode="json"),
-                      options={**se.options, "review": True}, stage="concept", status="running",
-                      series_id=sid, chapter=number)
-        se.approved = True
-        s.add(story)
-        s.flush()
-        story_id = story.id
-    events.publish("story.created", story_id, series=str(sid), chapter=number)
-    typer.echo(f"Capítulo {number} ({outline.title}) começou: história {str(story_id)[:8]}. "
+    """Começa a produção de um capítulo (precisa da bíblia aprovada)."""
+    sid = _dev(development.find_series, series)
+    story_id = _dev(development.start_chapter, sid, number)
+    typer.echo(f"Capítulo {number} começou: história {str(story_id)[:8]}. "
                f"Acompanhe: uv run studio watch {str(story_id)[:8]}")
 
 

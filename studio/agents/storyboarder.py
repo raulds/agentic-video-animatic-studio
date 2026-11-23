@@ -57,12 +57,36 @@ def validate_storyboard(ctx: RunContext[StudioDeps], board: Storyboard) -> Story
     if board.shots and board.shots[0].transition_in != "cut":
         problems.append("O primeiro shot deve ter transition_in = 'cut'.")
 
+    problems += visual_setup_problems(ctx.deps, board)
+
     if problems:
         raise ModelRetry("Corrija o storyboard:\n- " + "\n- ".join(problems))
 
     for i, shot in enumerate(board.shots, start=1):
         shot.number = i
     return board
+
+
+def visual_setup_problems(deps: StudioDeps, board: Storyboard) -> list[str]:
+    """Plantação visual que não aparece na imagem não foi plantada: cada uso visual do roteiro
+    precisa de um shot da mesma cena com o id em `setup_ids`."""
+    script = deps.script
+    used = {u.setup_id for u in script.setups}
+    problems = []
+    for shot in board.shots:
+        if extra := [i for i in shot.setup_ids if i not in used]:
+            problems.append(f"Shot {shot.number}: setup_ids {extra} não estão nos setups do roteiro.")
+    if not deps.series:
+        return problems      # sem bíblia não se sabe se a plantação é visual ou falada
+    for u in script.setups:
+        setup = deps.series.setup(u.setup_id)
+        if not setup or setup.how != "visual":
+            continue
+        if not any(u.setup_id in sh.setup_ids and sh.scene_number == u.scene for sh in board.shots):
+            problems.append(f"A plantação visual [{u.setup_id}] ({setup.what}) precisa aparecer em quadro "
+                            f"num shot da cena {u.scene} ({u.action}: {u.how}). Mostre no image_prompt, de "
+                            "preferência em close ou detalhe, e coloque o id em setup_ids.")
+    return problems
 
 
 async def run(deps: StudioDeps):

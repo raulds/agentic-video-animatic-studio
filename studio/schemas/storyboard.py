@@ -26,6 +26,8 @@ class ShotSpec(BaseModel):
     transition_in: Transition = "cut"
     line_ids: list[str] = Field(description="IDs das falas que tocam durante este shot, em ordem")
     sfx: list[str] = Field([], description="Efeitos sonoros, ex.: 'porta rangendo'")
+    setup_ids: list[str] = Field(
+        [], description="IDs das plantações VISUAIS do roteiro que aparecem em quadro neste shot")
     min_duration_s: float = Field(1.5, ge=0.8, le=10,
                                   description="Duração mínima; a real vem do áudio das falas")
 

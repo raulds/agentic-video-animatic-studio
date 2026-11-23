@@ -60,6 +60,15 @@ class Scene(BaseModel):
     lines: list[Line]
 
 
+class SetupUse(BaseModel):
+    """O que o roteiro faz com uma plantação (da bíblia da série ou do conceito)."""
+
+    setup_id: str = Field(description="O id da plantação na bíblia (numa história sem bíblia: 'principal')")
+    action: Literal["planta", "reforça", "colhe"]
+    scene: int = Field(description="Número da cena em que acontece")
+    how: str = Field(description="Como acontece nesta cena, em uma frase")
+
+
 class Script(BaseModel):
     title: str
     logline: str = Field(description="A história em uma frase")
@@ -67,6 +76,8 @@ class Script(BaseModel):
     characters: list[CharacterSpec]
     scenes: list[Scene]
     call_to_action: str = Field("", description="Fala ou texto final com a CTA, se houver")
+    setups: list[SetupUse] = Field(
+        [], description="As plantações que este roteiro planta, reforça ou colhe, e em que cena")
 
     def assign_line_ids(self) -> None:
         for scene in self.scenes:
@@ -96,5 +107,8 @@ class Script(BaseModel):
                 out.append(f"`{line.id}` **{line.speaker}** _({line.emotion})_: {line.text}  ")
         if self.call_to_action:
             out += ["", f"**CTA:** {self.call_to_action}"]
+        if self.setups:
+            out += ["", "## Plantações", ""]
+            out += [f"- {u.action} **[{u.setup_id}]** na cena {u.scene}: {u.how}" for u in self.setups]
         out += ["", f"_Duração estimada: {self.estimated_duration_s():.0f}s_"]
         return "\n".join(out)
