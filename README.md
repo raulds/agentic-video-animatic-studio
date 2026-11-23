@@ -46,6 +46,7 @@ Abra **http://localhost:8000**. Só esta máquina acessa (127.0.0.1, sem login).
 - **Entrevista ao vivo:** a mensagem do Entrevistador aparece enquanto é escrita (a saída do agente é JSON nativo do modelo, que chega aos poucos).
 - **Sons** (`/sons`): a biblioteca com tipo, duração, licença, tags, player e filtros; **Importar arquivo** (normaliza para FLAC) e **Buscar no Freesound** (precisa de `FREESOUND_API_KEY`).
 - **Clientes** (`/clientes`): o perfil de cada marca (o `clients/<slug>.toml`), com aviso enquanto tiver campos marcados como HIPÓTESE; **Salvar** grava o arquivo e o banco (vale para os próximos passos dos agentes, inclusive de histórias em andamento) e **Novo cliente**.
+- **Workers** (`/workers`): os processos vivos e o que cada thread está fazendo agora (qual job, de qual história, há quanto tempo), as filas do Dramatiq (esperando, com workers, para tentar de novo, mortas), os jobs rodando e na fila (com "esperando nova tentativa" e "sem worker" para job perdido), quantos jobs de cada tipo terminaram na última hora e o tempo médio, e as falhas das últimas 24 h. Atualiza sozinha.
 - **Histórias** e **Séries:** listas com filtros e **Mostrar arquivadas**. Arquivar uma série tira ela e os capítulos do Painel.
 - **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você (inclusive "Bíblia pronta"). O sino no topo liga as **notificações do sistema**, que avisam mesmo com a aba em segundo plano.
 

@@ -13,6 +13,7 @@ const NAV = [
   { to: '/series', label: 'Séries' },
   { to: '/sons', label: 'Sons' },
   { to: '/clientes', label: 'Clientes' },
+  { to: '/workers', label: 'Workers' },
 ]
 
 export function Layout() {

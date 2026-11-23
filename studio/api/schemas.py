@@ -502,3 +502,86 @@ class CreateClient(BaseModel):
 
 
 ProposalOut.model_rebuild()
+
+
+# ------------------------------------------------------------------ workers
+
+class WorkerTask(BaseModel):
+    thread: int
+    actor: str
+    queue: str
+    started_at: datetime
+    retries: int = Field(description="Quantas vezes esta mensagem já foi tentada antes")
+    label: str = Field(description="O que está sendo feito, em português")
+    story_short_id: str | None
+    story_title: str | None
+    series_short_id: str | None
+
+
+class WorkerProcess(BaseModel):
+    id: str
+    host: str
+    pid: int | None
+    threads: int | None
+    queues: list[str]
+    started_at: datetime | None
+    seen_at: datetime
+    alive: bool
+    detailed: bool = Field(description="False: só o sinal de vida do Dramatiq (worker de antes desta versão)")
+    processed: int | None
+    failed: int | None
+    current: list[WorkerTask]
+
+
+class QueueOut(BaseModel):
+    name: str
+    label: str
+    waiting: int = Field(description="Mensagens na fila, esperando um worker")
+    retrying: int = Field(description="Mensagens esperando o tempo para tentar de novo")
+    fetched: int = Field(description="Mensagens já pegas por workers (executando ou na mão deles)")
+    dead: int = Field(description="Mensagens que esgotaram as tentativas")
+
+
+class JobOut(BaseModel):
+    id: UUID
+    key: str
+    label: str
+    kind: str
+    queue: str
+    status: str
+    state: Literal["executing", "retrying", "queued", "orphan", "done", "failed"] = Field(
+        description="executing: numa thread agora · retrying: falhou e espera nova tentativa · "
+                    "orphan: marcado como rodando, mas nenhum worker está com ele")
+    attempts: int
+    error: str
+    story_short_id: str
+    story_title: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class KindStats(BaseModel):
+    kind: str
+    label: str
+    done: int
+    failed: int
+    avg_s: float | None
+
+
+class SeriesWork(BaseModel):
+    short_id: str
+    title: str
+    kind: Literal["bible", "proposal"]
+
+
+class WorkersOverview(BaseModel):
+    orchestrator: ServiceStatus
+    processes: list[WorkerProcess]
+    queues: list[QueueOut]
+    running: list[JobOut]
+    queued: list[JobOut]
+    failed: list[JobOut] = Field(description="Falhas das últimas 24 h")
+    last_hour: list[KindStats]
+    series_writing: list[SeriesWork]
+    generated_at: datetime

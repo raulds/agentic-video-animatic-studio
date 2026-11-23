@@ -29,6 +29,16 @@ export function useDashboard() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => unwrap(api.GET('/api/dashboard')) })
 }
 
+/** A página Workers: atualiza a cada 3 s e também a cada evento (ver useEvents). */
+export function useWorkers() {
+  return useQuery({
+    queryKey: ['workers'],
+    queryFn: () => unwrap(api.GET('/api/workers')),
+    refetchInterval: 3_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
 export function useHealth() {
   return useQuery({
     queryKey: keys.health,

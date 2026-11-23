@@ -1,5 +1,6 @@
 import { Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { useHealth } from '../api/hooks'
 import { cn } from '../lib/utils'
@@ -59,6 +60,9 @@ export function SystemIndicator() {
             </button>
           ) : null}
           {data?.fake_models ? <p className="mt-3 text-xs text-amber-700">Modo de teste: nenhuma chamada ao Gemini.</p> : null}
+          <Link to="/workers" onClick={() => setOpen(false)} className="mt-3 block text-xs text-indigo-700 hover:underline">
+            Ver workers, filas e falhas →
+          </Link>
         </div>
       ) : null}
     </div>

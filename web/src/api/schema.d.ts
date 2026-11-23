@@ -996,6 +996,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_workers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/stream": {
         parameters: {
             query?: never;
@@ -2000,6 +2017,60 @@ export interface components {
              */
             failed: number;
         };
+        /** JobOut */
+        JobOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Kind */
+            kind: string;
+            /** Queue */
+            queue: string;
+            /** Status */
+            status: string;
+            /**
+             * State
+             * @description executing: numa thread agora · retrying: falhou e espera nova tentativa · orphan: marcado como rodando, mas nenhum worker está com ele
+             * @enum {string}
+             */
+            state: "executing" | "retrying" | "queued" | "orphan" | "done" | "failed";
+            /** Attempts */
+            attempts: number;
+            /** Error */
+            error: string;
+            /** Story Short Id */
+            story_short_id: string;
+            /** Story Title */
+            story_title: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** KindStats */
+        KindStats: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Done */
+            done: number;
+            /** Failed */
+            failed: number;
+            /** Avg S */
+            avg_s: number | null;
+        };
         /** Line */
         Line: {
             /**
@@ -2068,6 +2139,33 @@ export interface components {
             stale: boolean;
             /** Diff */
             diff: components["schemas"]["DiffEntry"][];
+        };
+        /** QueueOut */
+        QueueOut: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /**
+             * Waiting
+             * @description Mensagens na fila, esperando um worker
+             */
+            waiting: number;
+            /**
+             * Retrying
+             * @description Mensagens esperando o tempo para tentar de novo
+             */
+            retrying: number;
+            /**
+             * Fetched
+             * @description Mensagens já pegas por workers (executando ou na mão deles)
+             */
+            fetched: number;
+            /**
+             * Dead
+             * @description Mensagens que esgotaram as tentativas
+             */
+            dead: number;
         };
         /** Redo */
         Redo: {
@@ -2387,6 +2485,18 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** SeriesWork */
+        SeriesWork: {
+            /** Short Id */
+            short_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bible" | "proposal";
         };
         /** ServiceStatus */
         ServiceStatus: {
@@ -3156,6 +3266,95 @@ export interface components {
              * Format: date-time
              */
             since: string;
+        };
+        /** WorkerProcess */
+        WorkerProcess: {
+            /** Id */
+            id: string;
+            /** Host */
+            host: string;
+            /** Pid */
+            pid: number | null;
+            /** Threads */
+            threads: number | null;
+            /** Queues */
+            queues: string[];
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Seen At
+             * Format: date-time
+             */
+            seen_at: string;
+            /** Alive */
+            alive: boolean;
+            /**
+             * Detailed
+             * @description False: só o sinal de vida do Dramatiq (worker de antes desta versão)
+             */
+            detailed: boolean;
+            /** Processed */
+            processed: number | null;
+            /** Failed */
+            failed: number | null;
+            /** Current */
+            current: components["schemas"]["WorkerTask"][];
+        };
+        /** WorkerTask */
+        WorkerTask: {
+            /** Thread */
+            thread: number;
+            /** Actor */
+            actor: string;
+            /** Queue */
+            queue: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Retries
+             * @description Quantas vezes esta mensagem já foi tentada antes
+             */
+            retries: number;
+            /**
+             * Label
+             * @description O que está sendo feito, em português
+             */
+            label: string;
+            /** Story Short Id */
+            story_short_id: string | null;
+            /** Story Title */
+            story_title: string | null;
+            /** Series Short Id */
+            series_short_id: string | null;
+        };
+        /** WorkersOverview */
+        WorkersOverview: {
+            orchestrator: components["schemas"]["ServiceStatus"];
+            /** Processes */
+            processes: components["schemas"]["WorkerProcess"][];
+            /** Queues */
+            queues: components["schemas"]["QueueOut"][];
+            /** Running */
+            running: components["schemas"]["JobOut"][];
+            /** Queued */
+            queued: components["schemas"]["JobOut"][];
+            /**
+             * Failed
+             * @description Falhas das últimas 24 h
+             */
+            failed: components["schemas"]["JobOut"][];
+            /** Last Hour */
+            last_hour: components["schemas"]["KindStats"][];
+            /** Series Writing */
+            series_writing: components["schemas"]["SeriesWork"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
         };
     };
     responses: never;
@@ -5040,6 +5239,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_workers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkersOverview"];
                 };
             };
         };

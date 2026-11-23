@@ -15,6 +15,7 @@ import { SeriesPage } from './pages/SeriesPage'
 import { StoriesPage } from './pages/StoriesPage'
 import { SoundsPage } from './pages/SoundsPage'
 import { StoryPage } from './pages/StoryPage'
+import { WorkersPage } from './pages/WorkersPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true } },
@@ -33,6 +34,7 @@ const router = createBrowserRouter([
       { path: '/series/:ref', element: <SeriesPage /> },
       { path: '/sons', element: <SoundsPage /> },
       { path: '/clientes', element: <ClientsPage /> },
+      { path: '/workers', element: <WorkersPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

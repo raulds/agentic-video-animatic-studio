@@ -42,7 +42,7 @@ export function useEvents(): { connected: boolean } {
         predicate: (q) => {
           const [root, ref] = q.queryKey as [string, string?]
           if (root === 'story' && typeof ref === 'string') return ids.some((id) => id.startsWith(ref))
-          return root === 'dashboard' || root === 'stories' || root === 'series' || root === 'interviews'
+          return root === 'dashboard' || root === 'stories' || root === 'series' || root === 'interviews' || root === 'workers'
         },
       })
     }

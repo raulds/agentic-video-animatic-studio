@@ -19,6 +19,7 @@ from studio.db import session
 from studio.db.models import Job
 from studio.pipeline import work
 from studio.providers.image import ImageQuotaError
+from studio.worker_status import WorkerStatus
 
 log = logging.getLogger("studio.tasks")
 
@@ -26,6 +27,7 @@ observability.setup("worker")
 
 broker = RedisBroker(url=settings.redis_url)
 broker.add_middleware(CurrentMessage())
+broker.add_middleware(WorkerStatus())      # o que cada thread está fazendo, para a página Workers
 dramatiq.set_broker(broker)
 
 MAX_RETRIES = settings.max_job_attempts - 1
@@ -68,7 +70,7 @@ def run_job(job_id: str) -> None:
         job = s.get(Job, job_id)
         if job is None or job.status not in ("queued", "running"):
             return     # já concluído/cancelado: mensagem repetida é ignorada (idempotência)
-        job.status, job.attempts = "running", job.attempts + 1
+        job.status, job.attempts, job.started_at = "running", job.attempts + 1, datetime.now(UTC)
         story_id, key, attempt = job.story_id, job.key, job.attempts
     type_, entity = event_type(key, "started")
     events.publish(type_, story_id, entity_id=entity, attempt=attempt)
