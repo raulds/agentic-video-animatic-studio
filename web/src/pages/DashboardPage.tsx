@@ -101,12 +101,13 @@ export function DashboardPage() {
             {data.interviews.map((iv) => (
               <div key={iv.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
                 <p className="min-w-0 flex-1 truncate">{iv.idea || '(sem ideia)'}</p>
-                <span className="text-zinc-500">faltam {iv.missing} itens · {timeAgo(iv.updated_at)}</span>
-                <code className="rounded bg-zinc-100 px-2 py-0.5 text-xs">uv run studio interview resume {iv.short_id}</code>
+                <span className="text-zinc-500">
+                  {iv.missing ? `faltam ${iv.missing} itens` : 'ficha completa'} · {timeAgo(iv.updated_at)}
+                </span>
+                <LinkButton size="sm" variant="outline" to={`/entrevistas/${iv.short_id}`}>Continuar</LinkButton>
               </div>
             ))}
           </Card>
-          <p className="mt-2 text-xs text-zinc-500">A entrevista no navegador chega na Fase B; por enquanto, continue pelo terminal.</p>
         </Section>
       ) : null}
 
@@ -179,7 +180,9 @@ export function SeriesTable({ series }: { series: Schemas['SeriesSummary'][] }) 
               <td className="p-3 font-medium">{s.title}</td>
               <td className="p-3">{s.chapters_done}/{s.chapters_total}</td>
               <td className="p-3">
-                {s.bible_version ? (
+                {s.bible_status === 'writing' ? <Badge tone="running">escrevendo…</Badge>
+                  : s.bible_status === 'failed' ? <Badge tone="failed">falhou</Badge>
+                  : s.bible_version ? (
                   <Badge tone={s.approved ? 'done' : 'waiting'}>v{s.bible_version} · {s.approved ? 'aprovada' : 'esperando'}</Badge>
                 ) : <Badge>sem bíblia</Badge>}
               </td>

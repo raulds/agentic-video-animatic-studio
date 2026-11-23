@@ -13,9 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from studio.api.routes import events, series, stories, system
+from studio.api.routes import events, interviews, series, stories, system
 from studio.api.views import NotFound
 from studio.config import settings
+from studio.pipeline.development import BibleInvalid
 
 
 def create_app() -> FastAPI:
@@ -28,6 +29,10 @@ def create_app() -> FastAPI:
     async def not_found(request: Request, exc: NotFound):
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
+    @app.exception_handler(BibleInvalid)
+    async def bible_invalid(request: Request, exc: BibleInvalid):
+        return JSONResponse(status_code=422, content={"detail": str(exc), "problems": exc.problems})
+
     @app.exception_handler(ValidationError)
     async def invalid(request: Request, exc: ValidationError):
         return JSONResponse(status_code=422, content={"detail": exc.errors(include_url=False)})
@@ -36,7 +41,7 @@ def create_app() -> FastAPI:
     async def conflict(request: Request, exc: ValueError):
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
-    for module in (system, stories, series, events):
+    for module in (system, stories, series, interviews, events):
         app.include_router(module.router, prefix="/api")
 
     for prefix, folder in (("/media", settings.data_dir), ("/library", settings.library_dir)):

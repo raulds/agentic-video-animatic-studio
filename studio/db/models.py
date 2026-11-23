@@ -54,7 +54,27 @@ class Series(Base):
     # {"style": {...}, "looks": {nome: desc}, "refs": {nome: path}, "voices": {falante: voz}, "from": {...}}
     canon: Mapped[dict] = mapped_column(JsonB, default=dict)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)   # chamadas do Roteirista da série
+    # Escrita da bíblia em segundo plano (fila "series"): idle | writing | failed
+    bible_status: Mapped[str] = mapped_column(String(20), default="idle", server_default="idle")
+    bible_error: Mapped[str] = mapped_column(Text, default="", server_default="")
+    bible_job: Mapped[dict] = mapped_column(JsonB, default=dict, server_default="{}")  # último pedido
     created_at: Mapped[datetime] = _created()
+
+
+class BibleVersion(Base):
+    """Histórico da bíblia: cada versão, quem fez (agente ou você) e o pedido que a gerou."""
+
+    __tablename__ = "bible_version"
+    id: Mapped[uuid.UUID] = _uuid()
+    series_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("series.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JsonB)                     # SeriesBible
+    author: Mapped[str] = mapped_column(String(10), default="agent")   # agent | user
+    note: Mapped[str] = mapped_column(Text, default="")          # feedback do pedido ou nota da edição
+    created_at: Mapped[datetime] = _created()
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("uq_bible_version", "series_id", "version", unique=True),)
 
 
 class Interview(Base):

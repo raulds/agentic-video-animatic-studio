@@ -6,6 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from studio.schemas.interview import StorySheet
+from studio.schemas.series import SeriesBible
+
 T = TypeVar("T")
 
 StageState = Literal["done", "current", "waiting", "failed", "todo"]
@@ -197,18 +200,58 @@ class SeriesSummary(BaseModel):
     chapters_done: int
     chapters_total: int
     bible_version: int
+    bible_status: Literal["idle", "writing", "failed"]
     approved: bool
     cost_brl: float
     next_step: str
     created_at: datetime
 
 
+class SetupUseOut(BaseModel):
+    setup_id: str
+    action: Literal["planta", "reforça", "colhe"]
+    chapter: int
+    scene: int
+    how: str
+
+
 class SeriesDetail(SeriesSummary):
     logline: str
-    bible: dict | None
+    bible: SeriesBible | None
     bible_markdown: str
+    bible_error: str
+    briefing: dict
+    interview_short_id: str | None
+    locked_chapters: list[int] = Field(description="Capítulos que já viraram história (não mudam na bíblia)")
+    setup_uses: list[SetupUseOut] = Field(description="O que os roteiros aprovados fizeram com cada plantação")
     chapters: list[ChapterOut]
     canon: dict
+
+
+class BibleVersionOut(BaseModel):
+    version: int
+    author: Literal["agent", "user"]
+    note: str
+    created_at: datetime
+    approved_at: datetime | None
+    is_current: bool
+
+
+class BibleVersionDetail(BibleVersionOut):
+    data: SeriesBible
+    markdown: str
+
+
+class DiffEntry(BaseModel):
+    path: str
+    label: str
+    change: Literal["added", "removed", "changed"]
+    before: object | None
+    after: object | None
+
+
+class Problems(BaseModel):
+    problems: list[str]
 
 
 # ------------------------------------------------------------------ painel
@@ -237,11 +280,44 @@ class ProblemItem(BaseModel):
     budget_brl: float
 
 
+class TranscriptItem(BaseModel):
+    role: Literal["agent", "user"]
+    text: str
+    options: list[str] = []
+
+
+class InterviewDetail(BaseModel):
+    id: UUID
+    short_id: str
+    idea: str
+    status: Literal["open", "done"]
+    sheet: StorySheet
+    labels: dict[str, str]
+    required: list[str]
+    missing: list[str]
+    transcript: list[TranscriptItem]
+    options: list[str] = Field(description="Opções clicáveis da última pergunta")
+    series_short_id: str | None
+    settings: dict = Field(description="Formato, plataforma, imagens, Revisor e orçamento escolhidos")
+    cost_brl: float
+    created_at: datetime
+    updated_at: datetime
+
+
+class TurnOut(BaseModel):
+    message: str
+    options: list[str]
+    ready: bool
+    interview: InterviewDetail
+
+
 class InterviewItem(BaseModel):
     id: UUID
     short_id: str
     idea: str
+    status: Literal["open", "done"]
     missing: int
+    series_short_id: str | None
     updated_at: datetime
 
 
@@ -305,6 +381,56 @@ class ApproveBible(BaseModel):
 
 class StartChapter(BaseModel):
     number: int = Field(ge=1)
+    force: bool = Field(False, description="Começa mesmo sem a arte do capítulo anterior aprovada")
+
+
+class CreateInterview(BaseModel):
+    idea: str = Field(min_length=3)
+    kind: Literal["avulsa", "serie"] | None = Field(None, description="Vazio = a entrevista pergunta")
+    chapters: int | None = Field(None, ge=1, le=20)
+    duration: int | None = Field(None, ge=10, le=600, description="Vazio = a entrevista pergunta")
+    format: Literal["9:16", "16:9"] = "9:16"
+    platform: Literal["instagram", "youtube_shorts", "youtube"] = "instagram"
+    notes: str = ""
+    images: Literal["gemini", "placeholder"] = "gemini"
+    review: bool = True
+    budget_brl: float = Field(8.0, gt=0)
+    client: str = "revisio"
+
+
+class Message(BaseModel):
+    text: str = Field(min_length=1)
+
+
+class Finished(BaseModel):
+    series_id: UUID
+    short_id: str
+
+
+class CreateSeries(BaseModel):
+    idea: str = Field(min_length=3)
+    chapters: int = Field(5, ge=1, le=30)
+    duration: int = Field(45, ge=10, le=600)
+    format: Literal["9:16", "16:9"] = "9:16"
+    platform: Literal["instagram", "youtube_shorts", "youtube"] = "instagram"
+    notes: str = ""
+    images: Literal["gemini", "placeholder"] = "gemini"
+    review: bool = True
+    budget_brl: float = Field(8.0, gt=0)
+    client: str = "revisio"
+
+
+class SaveBible(BaseModel):
+    bible: dict
+    note: str = ""
+
+
+class CheckBible(BaseModel):
+    bible: dict
+
+
+class RestoreBible(BaseModel):
+    version: int = Field(ge=1)
 
 
 class Started(BaseModel):

@@ -1,12 +1,10 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { useDashboard, useHealth } from '../api/hooks'
 import { useEvents } from '../hooks/useEvents'
 import { cn } from '../lib/utils'
-import { QuickStoryDialog } from './QuickStoryDialog'
 import { SystemIndicator } from './SystemIndicator'
-import { Button } from './ui/button'
+import { LinkButton } from './ui/button'
 
 const NAV = [
   { to: '/', label: 'Painel', end: true },
@@ -18,7 +16,6 @@ export function Layout() {
   const { connected } = useEvents()
   const dashboard = useDashboard()
   const health = useHealth()
-  const [newOpen, setNewOpen] = useState(false)
   const waiting = dashboard.data?.waiting.length ?? 0
 
   return (
@@ -47,14 +44,13 @@ export function Layout() {
               Esperando você ({waiting})
             </Link>
             <SystemIndicator />
-            <Button onClick={() => setNewOpen(true)}><Plus /> Nova história</Button>
+            <LinkButton to="/nova"><Plus /> Nova história</LinkButton>
           </div>
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6">
         <Outlet />
       </main>
-      <QuickStoryDialog open={newOpen} onOpenChange={setNewOpen} />
     </div>
   )
 }

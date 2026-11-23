@@ -16,6 +16,11 @@ export const keys = {
   runs: (ref: string) => ['story', ref, 'runs'] as const,
   seriesList: ['series'] as const,
   series: (ref: string) => ['series', ref] as const,
+  bibleVersions: (ref: string) => ['series', ref, 'versions'] as const,
+  bibleVersion: (ref: string, version: number) => ['series', ref, 'versions', version] as const,
+  bibleDiff: (ref: string, from: number, to?: number) => ['series', ref, 'diff', from, to ?? 'atual'] as const,
+  interviews: (status?: string) => ['interviews', status ?? 'all'] as const,
+  interview: (ref: string) => ['interview', ref] as const,
   clients: ['clients'] as const,
   sounds: (ids: number[]) => ['sounds', ids] as const,
 }
@@ -219,9 +224,183 @@ export function useApproveBible(ref: string) {
 export function useStartChapter(ref: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (number: number) =>
-      unwrap(api.POST('/api/series/{ref}/chapters', { params: { path: { ref } }, body: { number } })),
+    mutationFn: ({ number, force = false }: { number: number; force?: boolean }) =>
+      unwrap(api.POST('/api/series/{ref}/chapters', { params: { path: { ref } }, body: { number, force } })),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['series'] })
+      qc.invalidateQueries({ queryKey: keys.dashboard })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+// ------------------------------------------------------------------ bíblia
+
+export function useBibleVersions(ref: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.bibleVersions(ref),
+    enabled,
+    queryFn: () => unwrap(api.GET('/api/series/{ref}/bible/versions', { params: { path: { ref } } })),
+  })
+}
+
+export function useBibleVersion(ref: string, version: number | null) {
+  return useQuery({
+    queryKey: keys.bibleVersion(ref, version ?? 0),
+    enabled: version !== null,
+    queryFn: () =>
+      unwrap(api.GET('/api/series/{ref}/bible/versions/{version}', { params: { path: { ref, version: version! } } })),
+  })
+}
+
+export function useBibleDiff(ref: string, from: number | null, to?: number) {
+  return useQuery({
+    queryKey: keys.bibleDiff(ref, from ?? 0, to),
+    enabled: from !== null,
+    queryFn: () =>
+      unwrap(api.GET('/api/series/{ref}/bible/diff', { params: { path: { ref }, query: { from: from!, to: to ?? null } } })),
+  })
+}
+
+/** Ações da bíblia que devolvem a série atualizada. */
+function useSeriesAction<V>(ref: string, run: (vars: V) => Promise<Schemas['SeriesDetail']>, success?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: run,
+    onSuccess: (detail) => {
+      qc.setQueryData(keys.series(ref), detail)
+      qc.invalidateQueries({ queryKey: ['series'] })
+      qc.invalidateQueries({ queryKey: keys.dashboard })
+      if (success) toast.success(success)
+    },
+    onError: (error) => {
+      if (!(error instanceof ApiError && error.problems.length)) toast.error(error.message)
+    },
+  })
+}
+
+export function useReviseBible(ref: string) {
+  return useSeriesAction(
+    ref,
+    (feedback: string) =>
+      unwrap(api.POST('/api/series/{ref}/bible/revise', { params: { path: { ref } }, body: { feedback } })),
+    'Ajuste pedido. O Roteirista da Série está escrevendo uma versão nova.',
+  )
+}
+
+export function useRetryBible(ref: string) {
+  return useSeriesAction(
+    ref,
+    () => unwrap(api.POST('/api/series/{ref}/bible/retry', { params: { path: { ref } } })),
+    'Tentando de novo.',
+  )
+}
+
+export function useSaveBible(ref: string) {
+  return useSeriesAction(
+    ref,
+    ({ bible, note }: { bible: Schemas['SeriesBible']; note: string }) =>
+      unwrap(api.PUT('/api/series/{ref}/bible', { params: { path: { ref } }, body: { bible, note } })),
+    'Versão nova salva. Ela espera a sua aprovação.',
+  )
+}
+
+export function useRestoreBible(ref: string) {
+  return useSeriesAction(
+    ref,
+    (version: number) =>
+      unwrap(api.POST('/api/series/{ref}/bible/restore', { params: { path: { ref } }, body: { version } })),
+    'Versão restaurada como versão nova.',
+  )
+}
+
+export function validateBible(ref: string, bible: Schemas['SeriesBible']) {
+  return unwrap(api.POST('/api/series/{ref}/bible/validate', { params: { path: { ref } }, body: { bible } }))
+}
+
+export function useCreateSeries() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['CreateSeries']) => unwrap(api.POST('/api/series', { body })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['series'] })
+      qc.invalidateQueries({ queryKey: keys.dashboard })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+// ------------------------------------------------------------------ entrevista
+
+export function useInterview(ref: string) {
+  return useQuery({
+    queryKey: keys.interview(ref),
+    queryFn: () => unwrap(api.GET('/api/interviews/{ref}', { params: { path: { ref } } })),
+  })
+}
+
+export function useInterviews(status?: 'open' | 'done') {
+  return useQuery({
+    queryKey: keys.interviews(status),
+    queryFn: () => unwrap(api.GET('/api/interviews', { params: { query: { status: status ?? null } } })),
+  })
+}
+
+export function useCreateInterview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['CreateInterview']) => unwrap(api.POST('/api/interviews', { body })),
+    onSuccess: (detail) => {
+      qc.setQueryData(keys.interview(detail.short_id), detail)
+      qc.invalidateQueries({ queryKey: keys.dashboard })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+/** Uma rodada da conversa: mensagem, opção clicada, "decide você" ou a primeira pergunta. */
+export function useInterviewTurn(ref: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { kind: 'message'; text: string } | { kind: 'decide' } | { kind: 'start' }) => {
+      const path = { params: { path: { ref } } }
+      if (input.kind === 'message') return unwrap(api.POST('/api/interviews/{ref}/messages', { ...path, body: { text: input.text } }))
+      if (input.kind === 'decide') return unwrap(api.POST('/api/interviews/{ref}/decide', path))
+      return unwrap(api.POST('/api/interviews/{ref}/start', path))
+    },
+    onSuccess: (turn) => qc.setQueryData(keys.interview(ref), turn.interview),
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+export function useEditSheet(ref: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (fields: Record<string, string | number | null>) =>
+      unwrap(api.PATCH('/api/interviews/{ref}/sheet', { params: { path: { ref } }, body: fields })),
+    onSuccess: (detail) => qc.setQueryData(keys.interview(ref), detail),
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+export function useReopenInterview(ref: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/interviews/{ref}/reopen', { params: { path: { ref } } })),
+    onSuccess: (detail) => {
+      qc.setQueryData(keys.interview(ref), detail)
+      qc.invalidateQueries({ queryKey: keys.dashboard })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+export function useFinishInterview(ref: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/interviews/{ref}/finish', { params: { path: { ref } } })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.interview(ref) })
       qc.invalidateQueries({ queryKey: ['series'] })
       qc.invalidateQueries({ queryKey: keys.dashboard })
     },

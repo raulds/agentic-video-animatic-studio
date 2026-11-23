@@ -40,7 +40,7 @@ def test_chapter_flow_with_setups_and_story_so_far(series_id):
     assert required <= {(u.setup_id, u.action) for u in script.setups}
 
     orchestrator.approve(ch1)
-    ch2 = development.start_chapter(series_id, 2)
+    ch2 = development.start_chapter(series_id, 2, force=True)      # sem esperar a arte do 1
     with session() as s:
         ctx = repo.context(s, ch2)
         assert ctx.previously.startswith("### Capítulo 1")

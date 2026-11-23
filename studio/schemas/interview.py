@@ -45,13 +45,17 @@ class StorySheet(BaseModel):
     never: str = Field("", description="O que não pode acontecer na história")
     notes: str = Field("", description="Qualquer outra decisão do usuário")
 
-    def missing(self) -> list[str]:
-        """Campos obrigatórios ainda vazios (o código decide, não o modelo)."""
+    def required(self) -> list[str]:
+        """Campos obrigatórios para este formato (série também precisa de capítulos e arco longo)."""
         required = ["kind", "duration_s", "audience", "premise", "protagonists", "tone", "short_arc"]
         if self.kind == "serie":
             required[1:1] = ["chapters"]
             required.append("long_arc")
-        return [f for f in required if getattr(self, f) in (None, "")]
+        return required
+
+    def missing(self) -> list[str]:
+        """Campos obrigatórios ainda vazios (o código decide, não o modelo)."""
+        return [f for f in self.required() if getattr(self, f) in (None, "")]
 
     def merge(self, update: "StorySheet") -> "StorySheet":
         """Junta a ficha nova com a atual: o que veio vazio não apaga o que já estava preenchido."""
@@ -86,5 +90,8 @@ class InterviewTurn(BaseModel):
                               "Pode deixar vazio o que não mudou")
     message: str = Field(description="O que você diz ao usuário: um comentário curto sobre a resposta "
                          "e a próxima pergunta (com opções quando ajudar), ou o resumo final")
+    options: list[str] = Field([], description="De 2 a 4 respostas curtas (até ~8 palavras cada) que o usuário "
+                               "pode clicar para responder à pergunta atual. Vazio se a pergunta é aberta ou "
+                               "na mensagem final")
     ready: bool = Field(description="True só quando a ficha está completa E o usuário confirmou que "
                         "pode escrever a bíblia")

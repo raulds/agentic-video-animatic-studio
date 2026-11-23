@@ -45,7 +45,8 @@ def validate(ctx: RunContext[InterviewDeps], turn: InterviewTurn) -> InterviewTu
     if turn.ready and (missing := sheet.missing()):
         raise ModelRetry("A ficha ainda não está completa. Faltam: " + "; ".join(LABELS[f] for f in missing)
                          + ". Use ready=false e pergunte sobre o próximo item que falta.")
-    return turn.model_copy(update={"sheet": sheet})
+    options = [o.strip() for o in turn.options if o.strip()][:4]
+    return turn.model_copy(update={"sheet": sheet, "options": [] if turn.ready else options})
 
 
 async def run(deps: InterviewDeps, user_message: str, history: list[ModelMessage] | None):

@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from studio.api import schemas as S
 from studio.config import settings
-from studio.db.models import AgentRun, Artifact, Asset, Client, EventLog, Interview, Job, Series, Story
+from studio.db.models import (AgentRun, Artifact, Asset, BibleVersion, Client, EventLog, Interview, Job, Series,
+                              Story)
 from studio.pipeline import orchestrator, repo
-from studio.schemas.interview import StorySheet
+from studio.schemas.interview import LABELS, StorySheet
 from studio.schemas.series import SeriesBible
 
 STAGE_NAMES = {"concept": "Conceito", "script": "Roteiro", "art": "Arte", "storyboard": "Storyboard",
@@ -48,6 +49,10 @@ def _find(s: Session, model, ref: str, what: str):
 
 def find_story(s: Session, ref: str) -> Story:
     return _find(s, Story, ref, "história")
+
+
+def find_interview(s: Session, ref: str) -> Interview:
+    return _find(s, Interview, ref, "entrevista")
 
 
 def find_series(s: Session, ref: str) -> Series:
@@ -225,8 +230,12 @@ def series_cost_brl(s: Session, series_id) -> float:
 
 def _series_next_step(se: Series, chapters: dict[int, Story]) -> str:
     total = se.briefing.get("chapters", 1)
+    if se.bible_status == "writing":
+        return "Revisando a bíblia" if se.bible else "Escrevendo a bíblia"
+    if se.bible_status == "failed":
+        return "A bíblia falhou: tente de novo"
     if not se.bible:
-        return "Escrevendo a bíblia"
+        return "Bíblia ainda não escrita"
     if not se.approved:
         return f"Bíblia v{se.bible_version} esperando aprovação"
     if not chapters:
@@ -247,7 +256,8 @@ def series_summary(s: Session, se: Series) -> S.SeriesSummary:
     return S.SeriesSummary(
         id=se.id, short_id=short(se.id), title=se.title or se.briefing.get("idea", "")[:60] or "(sem título)",
         chapters_done=sum(1 for st in chapters.values() if st.status == "done"),
-        chapters_total=se.briefing.get("chapters", 1), bible_version=se.bible_version, approved=se.approved,
+        chapters_total=se.briefing.get("chapters", 1), bible_version=se.bible_version,
+        bible_status=se.bible_status, approved=se.approved,
         cost_brl=series_cost_brl(s, se.id), next_step=_series_next_step(se, chapters), created_at=se.created_at)
 
 
@@ -258,10 +268,50 @@ def series_detail(s: Session, se: Series) -> S.SeriesDetail:
     chapters = [S.ChapterOut(number=c.number, title=c.title, summary=c.summary,
                              story=story_summary(s, stories[c.number], cache) if c.number in stories else None)
                 for c in (bible.chapters if bible else [])]
+    interview = s.scalars(select(Interview.id).where(Interview.series_id == se.id)
+                          .order_by(Interview.created_at.desc()).limit(1)).first()
+    uses = [S.SetupUseOut(setup_id=u.setup_id, action=u.action, chapter=chapter, scene=u.scene, how=u.how)
+            for chapter, script in repo.approved_scripts(s, se.id) for u in script.setups]
     return S.SeriesDetail(
         **series_summary(s, se).model_dump(), logline=bible.logline if bible else "",
-        bible=se.bible, bible_markdown=bible.to_markdown(repo.setup_status(s, se.id)) if bible else "",
-        chapters=chapters, canon=se.canon or {})
+        bible=bible, bible_markdown=bible.to_markdown(repo.setup_status(s, se.id)) if bible else "",
+        bible_error=se.bible_error, briefing=se.briefing,
+        interview_short_id=short(interview) if interview else None, locked_chapters=sorted(stories),
+        setup_uses=uses, chapters=chapters, canon=se.canon or {})
+
+
+def bible_version_out(se: Series, v: BibleVersion) -> S.BibleVersionOut:
+    return S.BibleVersionOut(version=v.version, author=v.author, note=v.note, created_at=v.created_at,
+                             approved_at=v.approved_at, is_current=v.version == se.bible_version)
+
+
+def find_bible_version(s: Session, se: Series, version: int) -> BibleVersion:
+    v = s.scalar(select(BibleVersion).where(BibleVersion.series_id == se.id, BibleVersion.version == version))
+    if v is None:
+        raise NotFound(f"A série não tem a versão {version} da bíblia")
+    return v
+
+
+# ------------------------------------------------------------------ entrevistas
+
+def interview_detail(s: Session, iv: Interview) -> S.InterviewDetail:
+    sheet = StorySheet.model_validate(iv.sheet)
+    transcript = [S.TranscriptItem(role=t["role"], text=t["text"], options=t.get("options") or [])
+                  for t in iv.transcript]
+    last = transcript[-1] if transcript else None
+    return S.InterviewDetail(
+        id=iv.id, short_id=short(iv.id), idea=iv.idea, status=iv.status, sheet=sheet, labels=LABELS,
+        required=sheet.required(), missing=sheet.missing(), transcript=transcript,
+        options=last.options if last and last.role == "agent" and iv.status == "open" else [],
+        series_short_id=short(iv.series_id) if iv.series_id else None, settings=iv.options,
+        cost_brl=round(iv.cost_usd * settings.usd_brl, 2), created_at=iv.created_at, updated_at=iv.updated_at)
+
+
+def interview_item(iv: Interview) -> S.InterviewItem:
+    return S.InterviewItem(id=iv.id, short_id=short(iv.id), idea=iv.idea, status=iv.status,
+                           missing=len(StorySheet.model_validate(iv.sheet).missing()),
+                           series_short_id=short(iv.series_id) if iv.series_id else None,
+                           updated_at=iv.updated_at)
 
 
 # ------------------------------------------------------------------ painel
@@ -296,16 +346,17 @@ def dashboard(s: Session) -> S.Dashboard:
                                           reason=f"O Revisor desistiu do(s) shot(s) {shots}",
                                           budget_brl=orchestrator.budget_brl(st)))
     for se in cache.values():
-        if se.bible and not se.approved:
+        if se.bible_status == "failed":
+            waiting.append(S.WaitingItem(kind="bible", title=se.title or se.briefing.get("idea", "")[:60],
+                                         label="A bíblia falhou", series_id=se.id,
+                                         series_short_id=short(se.id), since=se.created_at))
+        elif se.bible and not se.approved and se.bible_status != "writing":
             waiting.append(S.WaitingItem(kind="bible", title=se.title or "(sem título)",
                                          label=f"Bíblia v{se.bible_version}", series_id=se.id,
                                          series_short_id=short(se.id), since=se.created_at))
     waiting.sort(key=lambda w: w.since)
-    interviews = [S.InterviewItem(id=iv.id, short_id=short(iv.id), idea=iv.idea,
-                                  missing=len(StorySheet.model_validate(iv.sheet).missing()),
-                                  updated_at=iv.updated_at)
-                  for iv in s.scalars(select(Interview).where(Interview.status == "open")
-                                      .order_by(Interview.updated_at.desc()))]
+    interviews = [interview_item(iv) for iv in s.scalars(select(Interview).where(Interview.status == "open")
+                                                         .order_by(Interview.updated_at.desc()))]
     series = [series_summary(s, se) for se in sorted(cache.values(), key=lambda x: x.created_at, reverse=True)]
     total_usd = (s.scalar(select(func.coalesce(func.sum(AgentRun.cost_usd), 0)))
                  + s.scalar(select(func.coalesce(func.sum(Asset.cost_usd), 0)))

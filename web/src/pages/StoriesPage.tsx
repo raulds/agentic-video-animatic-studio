@@ -1,11 +1,9 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useSeriesList, useStories } from '../api/hooks'
-import { QuickStoryDialog } from '../components/QuickStoryDialog'
 import { Empty, ErrorState, Loading, PageTitle } from '../components/States'
 import { StatusBadge } from '../components/StatusBadge'
-import { Button } from '../components/ui/button'
+import { LinkButton } from '../components/ui/button'
 import { Card } from '../components/ui/card'
 import { Input, Select } from '../components/ui/form'
 import { formatBRL, timeAgo } from '../lib/utils'
@@ -21,7 +19,6 @@ export function StoriesPage() {
   const filters = { status: params.get('status') ?? '', stage: params.get('stage') ?? '', series: params.get('series') ?? '', q: params.get('q') ?? '' }
   const stories = useStories(filters)
   const series = useSeriesList()
-  const [quick, setQuick] = useState(false)
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
@@ -32,7 +29,7 @@ export function StoriesPage() {
   return (
     <>
       <PageTitle title="Histórias" subtitle="Capítulos de série e histórias avulsas"
-        actions={<Button onClick={() => setQuick(true)}><Plus /> História rápida</Button>} />
+        actions={<LinkButton to="/nova"><Plus /> Nova história</LinkButton>} />
       <div className="mb-4 flex flex-wrap gap-2">
         <Input placeholder="Buscar por título ou ideia" value={filters.q} onChange={(e) => set('q', e.target.value)} className="w-64" />
         <Select value={filters.status} onChange={(e) => set('status', e.target.value)} className="w-44">
@@ -73,7 +70,6 @@ export function StoriesPage() {
           </table>
         </Card>
       )}
-      <QuickStoryDialog open={quick} onOpenChange={setQuick} />
     </>
   )
 }

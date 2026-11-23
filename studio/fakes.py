@@ -236,8 +236,11 @@ def interview_turn(deps, messages) -> dict:
                           "short_arc": "caso da semana", "setups": "a caneta da sorte",
                           "tropes": "plano perfeito que dá errado"},
                 "message": "Modo de teste: preenchi a ficha com valores de exemplo. Posso escrever a bíblia?",
-                "ready": False}
-    return {"sheet": {}, "message": "Fechado, vou escrever a bíblia.", "ready": True}
+                "options": ["Pode escrever", "Quero ajustar a ficha"], "ready": False}
+    if "ajustar" in _last_user_text(messages).lower():
+        return {"sheet": {}, "message": "O que você quer mudar? Pode editar a ficha ao lado ou me dizer aqui.",
+                "options": ["Está bom assim, pode escrever"], "ready": False}
+    return {"sheet": {}, "message": "Fechado, vou escrever a bíblia.", "options": [], "ready": True}
 
 
 BUILDERS = {

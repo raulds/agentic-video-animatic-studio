@@ -23,11 +23,14 @@ export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElem
   return <label className={cn('mb-1 block text-sm font-medium text-zinc-700', className)} {...props} />
 }
 
+/** Rótulo + campo (o rótulo envolve o campo, então clicar nele foca o campo e leitores de tela o anunciam). */
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <Label>{label}</Label>
-      {children}
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium text-zinc-700">{label}</span>
+        {children}
+      </label>
       {hint ? <p className="mt-1 text-xs text-zinc-500">{hint}</p> : null}
     </div>
   )

@@ -22,10 +22,11 @@ Num terminal, suba os workers e o orquestrador:
 uv run studio up
 ```
 
-### Interface web (Fase 5A)
+### Interface web (Fases 5A e 5B)
 
 ```bash
 uv sync                                         # instala FastAPI e uvicorn
+uv run alembic upgrade head                     # aplica as migrações novas (versões da bíblia)
 cd web && npm install && npm run build && cd ..  # compila a interface (uma vez por atualização)
 uv run studio up --web                          # workers + orquestrador + interface
 ```
@@ -34,9 +35,12 @@ Abra **http://localhost:8000**. Só esta máquina acessa (127.0.0.1, sem login).
 
 - **Painel:** o que espera você (roteiro, arte, vídeo, bíblia), o que está em produção, o que deu problema (com Tentar de novo e Aumentar orçamento), entrevistas pausadas e séries.
 - **Capítulo:** a barra de etapas, os botões da etapa atual (Aprovar, Pedir ajuste, Tentar de novo, Continuar com R$) e 7 abas: Conceito, Roteiro (falas com player e "Ouvir tudo", duração, plantações, vozes, versões), Arte (estilo e fichas, Refazer ficha), Storyboard e produção (shots com o veredito do Revisor, prompt, versões, Refazer imagem), Som, Vídeo (player, Refazer shot/fala/sonoplastia/edição, Baixar MP4) e Atividade (eventos, jobs, custos, execuções dos agentes).
-- **Histórias** e **Séries:** listas com filtros; a série mostra a bíblia, aprova e começa capítulos.
-- **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você.
-- **+ Nova história** cria uma história avulsa no modo rápido. A entrevista e a edição da bíblia no navegador chegam na Fase B; por enquanto, use `uv run studio new` no terminal.
+- **+ Nova história** (`/nova`): a ideia, o formato (deixar a entrevista perguntar, avulsa ou série com N capítulos), a duração e as opções de produção. **Começar entrevista** é o caminho normal; **Avulsa rápida** e **Série rápida** pulam a entrevista.
+- **Entrevista** (`/entrevistas/<id>`): a conversa à esquerda, com **opções clicáveis** em cada pergunta (Enter envia, Shift+Enter quebra a linha), **Decide você**, **Gerar a bíblia agora** e **Pausar**; a **ficha** à direita mostra o que já foi decidido, o que falta (`x de y obrigatórios`) e deixa editar qualquer campo à mão. Quando a ficha fecha, a série é criada e a bíblia é escrita em segundo plano (fila `series`, ~1 minuto); a página da série avisa quando ela chega.
+- **Série:** a bíblia em abas (Visão geral, Arco longo com a linha do tempo, Arco curto com o molde e o caso de cada capítulo, **Plantações** em matriz capítulo a capítulo com ✓ do que os roteiros aprovados já fizeram, Tropos, Capítulos, Versões e o Texto completo). Botões: **Aprovar bíblia** (e começar o capítulo 1), **Pedir ajuste ao agente**, **Editar** (formulário completo; capítulos já produzidos ficam travados; cada mudança é conferida ao vivo com as mesmas regras do agente), **Reabrir entrevista**, **Baixar .md**. Toda versão fica no histórico (agente ou você, com nota e data da aprovação), com **Ver**, **Comparar com a atual** e **Restaurar**.
+- **Capítulos:** o próximo só começa depois que a **arte do anterior for aprovada** (assim os personagens herdam o visual); **Começar mesmo assim** força, avisando. Na CLI: `studio series chapter <id> N --force`.
+- **Histórias** e **Séries:** listas com filtros.
+- **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você (inclusive "Bíblia pronta").
 
 Desenvolvendo a interface: `uv run studio up --web --reload` num terminal e `cd web && npm run dev` noutro (http://localhost:5173). Mudou a API? `cd web && npm run gen:api` regenera os tipos.
 

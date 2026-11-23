@@ -91,7 +91,7 @@ def new(
         "format": format, "platform": platform, "notes": notes, "images": images, "review": review,
         "budget_brl": budget}, prefill)
     typer.echo(f"Entrevista {str(iid)[:8]}. Comandos: /ficha  /decide  /rascunho  /sair  /ajuda\n")
-    _converse(iid, f"A ideia: {idea}")
+    _converse(iid, development.first_message(idea))
 
 
 # ------------------------------------------------------------------ entrevista
@@ -134,7 +134,7 @@ def _converse(iid: uuid.UUID, first: str | None = None) -> None:
             case "/rascunho":
                 break
             case "/decide":
-                message = "Decida você este ponto: escolha a melhor opção, diga qual e siga para o próximo."
+                message = development.DECIDE_TEXT
             case "":
                 message = None
                 continue
@@ -466,13 +466,7 @@ def series_new(
 ):
     """Modo rápido: escreve a bíblia direto da ideia, sem entrevista (o normal é `studio new`)."""
     client_id = _upsert_client(client)
-    with session() as s:
-        series = Series(client_id=client_id, briefing={"idea": idea, "chapters": chapters, "duration": duration,
-                                                       "format": format, "platform": platform, "notes": notes},
-                        options={"images": images, "budget_brl": budget})
-        s.add(series)
-        s.flush()
-        sid = series.id
+    sid = development.create_series(client_id, idea, chapters, duration, format, platform, notes, images, budget)
     typer.echo("Escrevendo a bíblia da série (leva ~1 minuto)...")
     path = _dev(development.write_bible, sid)
     _print_bible(sid)
@@ -505,10 +499,11 @@ def series_list():
 
 
 @series_app.command("chapter")
-def series_chapter(series: str, number: int):
-    """Começa a produção de um capítulo (precisa da bíblia aprovada)."""
+def series_chapter(series: str, number: int,
+                   force: bool = typer.Option(False, "--force", help="Começa mesmo sem a arte do capítulo anterior aprovada")):
+    """Começa a produção de um capítulo (precisa da bíblia aprovada e da arte do anterior aprovada)."""
     sid = _dev(development.find_series, series)
-    story_id = _dev(development.start_chapter, sid, number)
+    story_id = _dev(development.start_chapter, sid, number, force)
     typer.echo(f"Capítulo {number} começou: história {str(story_id)[:8]}. "
                f"Acompanhe: uv run studio watch {str(story_id)[:8]}")
 

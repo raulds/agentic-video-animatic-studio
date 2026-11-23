@@ -6,6 +6,8 @@ import { Toaster } from 'sonner'
 import { Layout } from './components/Layout'
 import './index.css'
 import { DashboardPage } from './pages/DashboardPage'
+import { InterviewPage } from './pages/InterviewPage'
+import { NewStoryPage } from './pages/NewStoryPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
@@ -21,6 +23,8 @@ const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { path: '/', element: <DashboardPage /> },
+      { path: '/nova', element: <NewStoryPage /> },
+      { path: '/entrevistas/:ref', element: <InterviewPage /> },
       { path: '/historias', element: <StoriesPage /> },
       { path: '/historias/:ref', element: <StoryPage /> },
       { path: '/series', element: <SeriesListPage /> },

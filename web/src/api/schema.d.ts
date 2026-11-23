@@ -392,7 +392,11 @@ export interface paths {
         /** List Series */
         get: operations["list_series_api_series_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Series
+         * @description Série rápida (sem entrevista): a bíblia é escrita a partir da ideia, em segundo plano.
+         */
+        post: operations["create_series_api_series_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -408,6 +412,23 @@ export interface paths {
         };
         /** Get Series */
         get: operations["get_series_api_series__ref__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible.md": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bible Markdown */
+        get: operations["bible_markdown_api_series__ref__bible_md_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -433,6 +454,157 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/series/{ref}/bible/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revise Bible
+         * @description Pede ao Roteirista da Série uma versão nova com o seu ajuste (capítulos produzidos não mudam).
+         */
+        post: operations["revise_bible_api_series__ref__bible_revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Bible */
+        post: operations["retry_bible_api_series__ref__bible_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Bible
+         * @description Confere uma bíblia editada sem salvar (as mesmas regras do agente).
+         */
+        post: operations["validate_bible_api_series__ref__bible_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Bible
+         * @description Edição manual: vira uma versão nova esperando aprovação. Com problemas, 422 com a lista.
+         */
+        put: operations["save_bible_api_series__ref__bible_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Bible
+         * @description Uma versão antiga volta como versão nova (o histórico não perde nada).
+         */
+        post: operations["restore_bible_api_series__ref__bible_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_series__ref__bible_versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Version */
+        get: operations["get_version_api_series__ref__bible_versions__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/series/{ref}/bible/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diff
+         * @description O que mudou da versão `from` para a `to` (sem `to`: para a atual).
+         */
+        get: operations["diff_api_series__ref__bible_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/series/{ref}/chapters": {
         parameters: {
             query?: never;
@@ -444,6 +616,164 @@ export interface paths {
         put?: never;
         /** Start Chapter */
         post: operations["start_chapter_api_series__ref__chapters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Interviews */
+        get: operations["list_interviews_api_interviews_get"];
+        put?: never;
+        /**
+         * Create Interview
+         * @description Cria a entrevista e já faz a primeira pergunta (se o Entrevistador falhar, a página oferece começar).
+         */
+        post: operations["create_interview_api_interviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Interview */
+        get: operations["get_interview_api_interviews__ref__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Message
+         * @description Sua resposta (ou uma das opções clicáveis). O Entrevistador atualiza a ficha e pergunta de novo.
+         */
+        post: operations["send_message_api_interviews__ref__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description Primeira pergunta, quando ela falhou na criação.
+         */
+        post: operations["start_api_interviews__ref__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide
+         * @description "Decide você": o Entrevistador escolhe a melhor opção para o ponto atual e segue.
+         */
+        post: operations["decide_api_interviews__ref__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}/sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Sheet
+         * @description Edita campos da ficha à mão, sem conversar (valor vazio apaga).
+         */
+        patch: operations["edit_sheet_api_interviews__ref__sheet_patch"];
+        trace?: never;
+    };
+    "/api/interviews/{ref}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen
+         * @description Volta a uma entrevista terminada; ao terminar de novo, a bíblia da série é revisada.
+         */
+        post: operations["reopen_api_interviews__ref__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/{ref}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish
+         * @description Fecha a entrevista, cria (ou atualiza) a série e pede a bíblia ao Roteirista da Série.
+         */
+        post: operations["finish_api_interviews__ref__finish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -712,6 +1042,51 @@ export interface components {
             /** Max S */
             max_s?: number | null;
         };
+        /** BibleVersionDetail */
+        BibleVersionDetail: {
+            /** Version */
+            version: number;
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "agent" | "user";
+            /** Note */
+            note: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Approved At */
+            approved_at: string | null;
+            /** Is Current */
+            is_current: boolean;
+            data: components["schemas"]["SeriesBible"];
+            /** Markdown */
+            markdown: string;
+        };
+        /** BibleVersionOut */
+        BibleVersionOut: {
+            /** Version */
+            version: number;
+            /**
+             * Author
+             * @enum {string}
+             */
+            author: "agent" | "user";
+            /** Note */
+            note: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Approved At */
+            approved_at: string | null;
+            /** Is Current */
+            is_current: boolean;
+        };
         /** CameraMove */
         CameraMove: {
             /**
@@ -740,6 +1115,46 @@ export interface components {
             /** Summary */
             summary: string;
             story: components["schemas"]["StorySummary"] | null;
+        };
+        /** ChapterOutline */
+        ChapterOutline: {
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /**
+             * Summary
+             * @description O que acontece no capítulo, em 2 ou 3 frases
+             */
+            summary: string;
+            /**
+             * Episode Case
+             * @description Arco curto: o problema ou caso que abre e fecha DENTRO deste capítulo
+             * @default
+             */
+            episode_case: string;
+            /**
+             * Season Progress
+             * @description Arco longo: o que avança, muda ou é revelado na história maior neste capítulo
+             * @default
+             */
+            season_progress: string;
+            /**
+             * Hook
+             * @description O que prende a atenção nos primeiros 3 segundos
+             */
+            hook: string;
+            /**
+             * Cliffhanger
+             * @description Como o capítulo termina deixando vontade de ver o próximo (no último: o desfecho)
+             */
+            cliffhanger: string;
+            /**
+             * Brand Moment
+             * @description Se e como o cliente/produto aparece neste capítulo
+             * @default
+             */
+            brand_moment: string;
         };
         /** ChapterSetup */
         ChapterSetup: {
@@ -812,6 +1227,13 @@ export interface components {
              */
             voice_description: string;
         };
+        /** CheckBible */
+        CheckBible: {
+            /** Bible */
+            bible: {
+                [key: string]: unknown;
+            };
+        };
         /** ClientOut */
         ClientOut: {
             /** Slug */
@@ -831,6 +1253,114 @@ export interface components {
             total_brl: number;
             /** Budget Brl */
             budget_brl: number;
+        };
+        /** CreateInterview */
+        CreateInterview: {
+            /** Idea */
+            idea: string;
+            /**
+             * Kind
+             * @description Vazio = a entrevista pergunta
+             */
+            kind?: ("avulsa" | "serie") | null;
+            /** Chapters */
+            chapters?: number | null;
+            /**
+             * Duration
+             * @description Vazio = a entrevista pergunta
+             */
+            duration?: number | null;
+            /**
+             * Format
+             * @default 9:16
+             * @enum {string}
+             */
+            format: "9:16" | "16:9";
+            /**
+             * Platform
+             * @default instagram
+             * @enum {string}
+             */
+            platform: "instagram" | "youtube_shorts" | "youtube";
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /**
+             * Images
+             * @default gemini
+             * @enum {string}
+             */
+            images: "gemini" | "placeholder";
+            /**
+             * Review
+             * @default true
+             */
+            review: boolean;
+            /**
+             * Budget Brl
+             * @default 8
+             */
+            budget_brl: number;
+            /**
+             * Client
+             * @default revisio
+             */
+            client: string;
+        };
+        /** CreateSeries */
+        CreateSeries: {
+            /** Idea */
+            idea: string;
+            /**
+             * Chapters
+             * @default 5
+             */
+            chapters: number;
+            /**
+             * Duration
+             * @default 45
+             */
+            duration: number;
+            /**
+             * Format
+             * @default 9:16
+             * @enum {string}
+             */
+            format: "9:16" | "16:9";
+            /**
+             * Platform
+             * @default instagram
+             * @enum {string}
+             */
+            platform: "instagram" | "youtube_shorts" | "youtube";
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /**
+             * Images
+             * @default gemini
+             * @enum {string}
+             */
+            images: "gemini" | "placeholder";
+            /**
+             * Review
+             * @default true
+             */
+            review: boolean;
+            /**
+             * Budget Brl
+             * @default 8
+             */
+            budget_brl: number;
+            /**
+             * Client
+             * @default revisio
+             */
+            client: string;
         };
         /** CreateStory */
         CreateStory: {
@@ -894,6 +1424,22 @@ export interface components {
             series: components["schemas"]["SeriesSummary"][];
             /** Total Cost Brl */
             total_cost_brl: number;
+        };
+        /** DiffEntry */
+        DiffEntry: {
+            /** Path */
+            path: string;
+            /** Label */
+            label: string;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "added" | "removed" | "changed";
+            /** Before */
+            before: unknown | null;
+            /** After */
+            after: unknown | null;
         };
         /** Duration */
         Duration: {
@@ -962,6 +1508,16 @@ export interface components {
             /** Feedback */
             feedback: string;
         };
+        /** Finished */
+        Finished: {
+            /**
+             * Series Id
+             * Format: uuid
+             */
+            series_id: string;
+            /** Short Id */
+            short_id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -985,6 +1541,60 @@ export interface components {
             /** Fake Models */
             fake_models: boolean;
         };
+        /** InterviewDetail */
+        InterviewDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Short Id */
+            short_id: string;
+            /** Idea */
+            idea: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "done";
+            sheet: components["schemas"]["StorySheet"];
+            /** Labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** Required */
+            required: string[];
+            /** Missing */
+            missing: string[];
+            /** Transcript */
+            transcript: components["schemas"]["TranscriptItem"][];
+            /**
+             * Options
+             * @description Opções clicáveis da última pergunta
+             */
+            options: string[];
+            /** Series Short Id */
+            series_short_id: string | null;
+            /**
+             * Settings
+             * @description Formato, plataforma, imagens, Revisor e orçamento escolhidos
+             */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Cost Brl */
+            cost_brl: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** InterviewItem */
         InterviewItem: {
             /**
@@ -996,8 +1606,15 @@ export interface components {
             short_id: string;
             /** Idea */
             idea: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "done";
             /** Missing */
             missing: number;
+            /** Series Short Id */
+            series_short_id: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -1051,6 +1668,11 @@ export interface components {
              */
             emotion: string;
         };
+        /** Message */
+        Message: {
+            /** Text */
+            text: string;
+        };
         /** ProblemItem */
         ProblemItem: {
             /**
@@ -1064,6 +1686,11 @@ export interface components {
             /** Budget Brl */
             budget_brl: number;
         };
+        /** Problems */
+        Problems: {
+            /** Problems */
+            problems: string[];
+        };
         /** Redo */
         Redo: {
             /**
@@ -1071,6 +1698,11 @@ export interface components {
              * @description shot:N, line:ID, ref:Nome, sound ou timeline
              */
             owner: string;
+        };
+        /** RestoreBible */
+        RestoreBible: {
+            /** Version */
+            version: number;
         };
         /** Retry */
         Retry: {
@@ -1093,6 +1725,18 @@ export interface components {
             remaining: number;
             /** Last Event */
             last_event: string | null;
+        };
+        /** SaveBible */
+        SaveBible: {
+            /** Bible */
+            bible: {
+                [key: string]: unknown;
+            };
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** Scene */
         Scene: {
@@ -1141,6 +1785,95 @@ export interface components {
              */
             setups: components["schemas"]["SetupUse"][];
         };
+        /**
+         * SeriesBible
+         * @description A bíblia da série: o que é fixo em todos os capítulos.
+         */
+        SeriesBible: {
+            /** Title */
+            title: string;
+            /**
+             * Logline
+             * @description A série em uma frase
+             */
+            logline: string;
+            /**
+             * Premise
+             * @description A situação, o conflito central e o que está em jogo
+             */
+            premise: string;
+            /**
+             * Tone
+             * @description Tom e referências
+             */
+            tone: string;
+            /**
+             * World
+             * @description Onde e quando se passa, lugares recorrentes, regras do mundo (2 ou 3 frases)
+             */
+            world: string;
+            /** Characters */
+            characters: components["schemas"]["SeriesCharacter"][];
+            /**
+             * Season Arc
+             * @description Esquema do arco longo: começo (situação e desejo), virada do meio, crise e desfecho, dizendo em que capítulo cai cada um
+             */
+            season_arc: string;
+            /**
+             * Episode Structure
+             * @description Esquema do arco curto: as 3 a 6 batidas que TODO capítulo segue, em ordem, ex.: 'gancho: o caso aparece', 'tentativa errada', 'virada', 'resolução', 'gancho do próximo'
+             * @default []
+             */
+            episode_structure: string[];
+            /**
+             * Setups
+             * @description Plantações e colheitas
+             * @default []
+             */
+            setups: components["schemas"]["Setup"][];
+            /**
+             * Tropes
+             * @description Tropos que a série usa
+             * @default []
+             */
+            tropes: components["schemas"]["Trope"][];
+            /**
+             * Recurring Elements
+             * @description Bordões, objetos ou situações que se repetem
+             * @default []
+             */
+            recurring_elements: string[];
+            /** Chapters */
+            chapters: components["schemas"]["ChapterOutline"][];
+        };
+        /** SeriesCharacter */
+        SeriesCharacter: {
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @description Papel na série, ex.: protagonista, melhor amiga, rival, mentor
+             */
+            role: string;
+            /** Personality */
+            personality: string;
+            /**
+             * Want
+             * @description O que a personagem quer ao longo da série
+             */
+            want: string;
+            /**
+             * Obstacle
+             * @description O que a impede de conseguir (de fora ou de dentro dela)
+             * @default
+             */
+            obstacle: string;
+            /**
+             * Arc
+             * @description Como ela muda do começo ao fim, em uma frase
+             */
+            arc: string;
+        };
         /** SeriesDetail */
         SeriesDetail: {
             /**
@@ -1158,6 +1891,11 @@ export interface components {
             chapters_total: number;
             /** Bible Version */
             bible_version: number;
+            /**
+             * Bible Status
+             * @enum {string}
+             */
+            bible_status: "idle" | "writing" | "failed";
             /** Approved */
             approved: boolean;
             /** Cost Brl */
@@ -1171,12 +1909,27 @@ export interface components {
             created_at: string;
             /** Logline */
             logline: string;
-            /** Bible */
-            bible: {
-                [key: string]: unknown;
-            } | null;
+            bible: components["schemas"]["SeriesBible"] | null;
             /** Bible Markdown */
             bible_markdown: string;
+            /** Bible Error */
+            bible_error: string;
+            /** Briefing */
+            briefing: {
+                [key: string]: unknown;
+            };
+            /** Interview Short Id */
+            interview_short_id: string | null;
+            /**
+             * Locked Chapters
+             * @description Capítulos que já viraram história (não mudam na bíblia)
+             */
+            locked_chapters: number[];
+            /**
+             * Setup Uses
+             * @description O que os roteiros aprovados fizeram com cada plantação
+             */
+            setup_uses: components["schemas"]["SetupUseOut"][];
             /** Chapters */
             chapters: components["schemas"]["ChapterOut"][];
             /** Canon */
@@ -1217,6 +1970,11 @@ export interface components {
             chapters_total: number;
             /** Bible Version */
             bible_version: number;
+            /**
+             * Bible Status
+             * @enum {string}
+             */
+            bible_status: "idle" | "writing" | "failed";
             /** Approved */
             approved: boolean;
             /** Cost Brl */
@@ -1235,6 +1993,54 @@ export interface components {
             ok: boolean;
             /** Detail */
             detail: string;
+        };
+        /**
+         * Setup
+         * @description Plantação e colheita: um detalhe plantado cedo que volta depois com outro peso.
+         */
+        Setup: {
+            /**
+             * Id
+             * @description Identificador curto, sem espaços, ex.: 'caneta-da-sorte'
+             */
+            id: string;
+            /**
+             * What
+             * @description O detalhe plantado: um objeto, uma fala, um hábito ou uma informação
+             */
+            what: string;
+            /**
+             * How
+             * @description visual = aparece na imagem (um objeto, um gesto); fala = alguém diz
+             * @enum {string}
+             */
+            how: "visual" | "fala";
+            /**
+             * Plant Chapter
+             * @description Capítulo em que é plantado
+             */
+            plant_chapter: number;
+            /**
+             * Plant
+             * @description Como aparece na plantação, de um jeito natural, quase despercebido
+             */
+            plant: string;
+            /**
+             * Reinforce Chapters
+             * @description Capítulos entre a plantação e a colheita em que ele é lembrado de leve
+             * @default []
+             */
+            reinforce_chapters: number[];
+            /**
+             * Payoff Chapter
+             * @description Capítulo em que é colhido
+             */
+            payoff_chapter: number;
+            /**
+             * Payoff
+             * @description Como é colhido: o que ele resolve, revela ou vira do avesso. Precisa funcionar também para quem não viu a plantação
+             */
+            payoff: string;
         };
         /**
          * SetupUse
@@ -1260,6 +2066,22 @@ export interface components {
              * How
              * @description Como acontece nesta cena, em uma frase
              */
+            how: string;
+        };
+        /** SetupUseOut */
+        SetupUseOut: {
+            /** Setup Id */
+            setup_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "planta" | "reforça" | "colhe";
+            /** Chapter */
+            chapter: number;
+            /** Scene */
+            scene: number;
+            /** How */
             how: string;
         };
         /** ShotSpec */
@@ -1417,6 +2239,12 @@ export interface components {
         StartChapter: {
             /** Number */
             number: number;
+            /**
+             * Force
+             * @description Começa mesmo sem a arte do capítulo anterior aprovada
+             * @default false
+             */
+            force: boolean;
         };
         /** Started */
         Started: {
@@ -1557,6 +2385,99 @@ export interface components {
             };
             /** Chapter Setups */
             chapter_setups: components["schemas"]["ChapterSetup"][];
+        };
+        /**
+         * StorySheet
+         * @description O que a entrevista precisa descobrir. Campos vazios ainda não foram decididos.
+         */
+        StorySheet: {
+            /**
+             * Kind
+             * @description avulsa = um vídeo só; serie = vários capítulos
+             */
+            kind?: ("avulsa" | "serie") | null;
+            /**
+             * Chapters
+             * @description Capítulos (1 se for avulsa)
+             */
+            chapters?: number | null;
+            /**
+             * Duration S
+             * @description Duração de cada vídeo em segundos
+             */
+            duration_s?: number | null;
+            /**
+             * Audience
+             * @description Quem vai assistir e a dor ou o desejo real que a história toca
+             * @default
+             */
+            audience: string;
+            /**
+             * Premise
+             * @description A situação, o conflito central e o que está em jogo
+             * @default
+             */
+            premise: string;
+            /**
+             * Protagonists
+             * @description Quem são, o que querem, o que os impede e como mudam
+             * @default
+             */
+            protagonists: string;
+            /**
+             * Tone
+             * @description Tom e referências (séries, canais, filmes)
+             * @default
+             */
+            tone: string;
+            /**
+             * World
+             * @description Onde e quando se passa, lugares recorrentes, regras do mundo
+             * @default
+             */
+            world: string;
+            /**
+             * Long Arc
+             * @description Arco longo: começo, virada do meio, crise e desfecho da temporada; numa avulsa, como o protagonista muda do início ao fim
+             * @default
+             */
+            long_arc: string;
+            /**
+             * Short Arc
+             * @description Arco curto: a estrutura que todo capítulo segue (ex.: caso da semana: problema → tentativa errada → virada → resolução)
+             * @default
+             */
+            short_arc: string;
+            /**
+             * Setups
+             * @description Ideias de plantações e colheitas (o que é plantado e onde volta)
+             * @default
+             */
+            setups: string;
+            /**
+             * Tropes
+             * @description Tropos que a história usa e se segue ou subverte cada um
+             * @default
+             */
+            tropes: string;
+            /**
+             * Brand Role
+             * @description Como a marca aparece (ou se não aparece)
+             * @default
+             */
+            brand_role: string;
+            /**
+             * Never
+             * @description O que não pode acontecer na história
+             * @default
+             */
+            never: string;
+            /**
+             * Notes
+             * @description Qualquer outra decisão do usuário
+             * @default
+             */
+            notes: string;
         };
         /** StorySummary */
         StorySummary: {
@@ -1710,6 +2631,49 @@ export interface components {
              * @default 0.4
              */
             transition_s: number;
+        };
+        /** TranscriptItem */
+        TranscriptItem: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "agent" | "user";
+            /** Text */
+            text: string;
+            /**
+             * Options
+             * @default []
+             */
+            options: string[];
+        };
+        /** Trope */
+        Trope: {
+            /**
+             * Name
+             * @description O tropo, ex.: 'mentor ranzinza', 'plano perfeito que dá errado'
+             */
+            name: string;
+            /**
+             * Treatment
+             * @enum {string}
+             */
+            treatment: "seguido" | "subvertido";
+            /**
+             * How
+             * @description Como ele aparece na série (e, se subvertido, qual é a virada)
+             */
+            how: string;
+        };
+        /** TurnOut */
+        TurnOut: {
+            /** Message */
+            message: string;
+            /** Options */
+            options: string[];
+            /** Ready */
+            ready: boolean;
+            interview: components["schemas"]["InterviewDetail"];
         };
         /** ValidationError */
         ValidationError: {
@@ -2519,6 +3483,39 @@ export interface operations {
             };
         };
     };
+    create_series_api_series_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSeries"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finished"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_series_api_series__ref__get: {
         parameters: {
             query?: never;
@@ -2537,6 +3534,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_markdown_api_series__ref__bible_md_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
             /** @description Validation Error */
@@ -2585,6 +3613,274 @@ export interface operations {
             };
         };
     };
+    revise_bible_api_series__ref__bible_revise_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Feedback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_bible_api_series__ref__bible_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_bible_api_series__ref__bible_validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckBible"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problems"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_bible_api_series__ref__bible_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveBible"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_bible_api_series__ref__bible_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreBible"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_series__ref__bible_versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleVersionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_version_api_series__ref__bible_versions__version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleVersionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diff_api_series__ref__bible_diff_get: {
+        parameters: {
+            query: {
+                from: number;
+                to?: number | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiffEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_chapter_api_series__ref__chapters_post: {
         parameters: {
             query?: never;
@@ -2607,6 +3903,297 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_interviews_api_interviews_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "done") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_interview_api_interviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInterview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_interview_api_interviews__ref__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_interviews__ref__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Message"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_interviews__ref__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_interviews__ref__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_sheet_api_interviews__ref__sheet_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string | number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_api_interviews__ref__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_api_interviews__ref__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finished"];
                 };
             };
             /** @description Validation Error */

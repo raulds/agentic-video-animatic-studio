@@ -18,13 +18,19 @@ export type Storyboard = Schemas['Storyboard']
 export type Casting = Schemas['Casting']
 export type SoundDesign = Schemas['SoundDesign']
 export type SoundOut = Schemas['SoundOut']
+export type InterviewDetail = Schemas['InterviewDetail']
+export type SeriesBible = Schemas['SeriesBible']
+export type DiffEntry = Schemas['DiffEntry']
 
 /** Erro de uma chamada à API, com a mensagem que o servidor mandou (em português). */
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Lista de problemas quando a bíblia editada quebra as regras (422). */
+  problems: string[]
+  constructor(status: number, message: string, problems: string[] = []) {
     super(message)
     this.status = status
+    this.problems = problems
   }
 }
 
@@ -43,7 +49,8 @@ export function detailOf(error: unknown): string {
 export async function unwrap<T>(promise: Promise<Result<T>>): Promise<T> {
   const { data, error, response } = await promise
   if (error !== undefined || data === undefined) {
-    throw new ApiError(response.status, detailOf(error))
+    const problems = (error as { problems?: string[] } | undefined)?.problems ?? []
+    throw new ApiError(response.status, detailOf(error), problems)
   }
   return data
 }

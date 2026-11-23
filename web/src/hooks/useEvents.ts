@@ -41,7 +41,7 @@ export function useEvents(): { connected: boolean } {
         predicate: (q) => {
           const [root, ref] = q.queryKey as [string, string?]
           if (root === 'story' && typeof ref === 'string') return ids.some((id) => id.startsWith(ref))
-          return root === 'dashboard' || root === 'stories' || root === 'series'
+          return root === 'dashboard' || root === 'stories' || root === 'series' || root === 'interviews'
         },
       })
     }
@@ -55,6 +55,13 @@ export function useEvents(): { connected: boolean } {
     })
 
     function notify(event: StudioEvent) {
+      if (event.type.startsWith('series.bible.')) {
+        const series = event.entity_id.slice(0, 8)
+        const open = { label: 'Abrir', onClick: () => navigate(`/series/${series}`) }
+        if (event.type === 'series.bible.completed') toast.success('Bíblia pronta para sua aprovação', { description: series, action: open })
+        if (event.type === 'series.bible.failed') toast.error('A bíblia não pôde ser escrita', { description: String(event.payload.error ?? ''), action: open })
+        return
+      }
       const short = event.story_id.slice(0, 8)
       const open = { label: 'Abrir', onClick: () => navigate(`/historias/${short}`) }
       if (event.type === 'story.awaiting_approval') {
