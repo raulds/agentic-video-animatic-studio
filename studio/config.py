@@ -39,6 +39,15 @@ class Settings(BaseSettings):
     # Observabilidade: crie um projeto em logfire.pydantic.dev e coloque o token no .env
     logfire_token: str = ""
 
+    # Modo sem custo: agentes com respostas de exemplo, vozes em silêncio e imagens placeholder
+    # (STUDIO_FAKE_MODELS=1). Para testar a interface e o fluxo sem chamar o Gemini.
+    studio_fake_models: bool = False
+
+    # Interface web (studio web)
+    web_host: str = "127.0.0.1"
+    web_port: int = 8000
+    web_dist: Path = ROOT / "web" / "dist"
+
     # Limites
     max_job_attempts: int = 3     # tentativas por job (Dramatiq) antes de marcar a história como FAILED
     max_shot_reviews: int = 2     # imagens reprovadas pelo Revisor antes de desistir e avisar o humano

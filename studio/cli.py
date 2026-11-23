@@ -15,9 +15,9 @@ from sqlalchemy.dialects.postgresql import insert
 from studio import costs, events, storage
 from studio.config import settings
 from studio.db import session
-from studio.db.models import AgentRun, Asset, Client, EventLog, Interview, Job, Series, Story
+from studio.db.models import AgentRun, Asset, EventLog, Interview, Job, Series, Story
 from studio.pipeline import development, orchestrator, repo
-from studio.schemas import Briefing, ClientProfile
+from studio.schemas import Briefing
 from studio.schemas.interview import StorySheet
 
 app = typer.Typer(help="Revisio Studio: histórias em vídeo (animatic) feitas por agentes.",
@@ -42,13 +42,10 @@ def _story_id(ref: str) -> uuid.UUID:
 
 
 def _upsert_client(slug: str) -> uuid.UUID:
-    path = settings.clients_dir / f"{slug}.toml"
-    profile = ClientProfile.load(path).model_dump(mode="json")
-    with session() as s:
-        stmt = insert(Client).values(id=uuid.uuid4(), slug=slug, profile=profile)
-        stmt = stmt.on_conflict_do_update(index_elements=[Client.slug], set_={"profile": profile})
-        s.execute(stmt)
-        return s.scalar(select(Client.id).where(Client.slug == slug))
+    try:
+        return development.upsert_client(slug)
+    except development.DevelopmentError as e:
+        raise typer.BadParameter(str(e)) from e
 
 
 # ------------------------------------------------------------------ histórias
@@ -587,15 +584,18 @@ def run_orchestrator():
     last_sweep = [0.0]
 
     def periodic_sweep():
+        events.heartbeat("orchestrator")
         if time.monotonic() - last_sweep[0] > 30:
             last_sweep[0] = time.monotonic()
             orchestrator.sweep()
 
     def handle(e: events.Event):
+        events.heartbeat("orchestrator")
         log.info("%-32s %s %s", e.type, e.story_id[:8], e.entity_id)
         _orchestrate(e)
 
     threading.Thread(target=events.consume, args=("event-logger", _log_event), daemon=True).start()
+    events.heartbeat("orchestrator")
     orchestrator.sweep()
     log.info("Orquestrador ouvindo %s", settings.events_stream)
     events.consume("orchestrator", handle, on_idle=periodic_sweep)
@@ -608,18 +608,51 @@ def worker(threads: int = typer.Option(4, help="Threads por processo")):
                               "--processes", "1", "--threads", str(threads)]))
 
 
+def _web_cmd(host: str, port: int, reload: bool) -> list[str]:
+    cmd = [sys.executable, "-m", "uvicorn", "studio.api.app:create_app", "--factory",
+           "--host", host, "--port", str(port)]
+    return cmd + (["--reload", "--reload-dir", str(settings.clients_dir.parent / "studio")] if reload else [])
+
+
 @app.command()
-def up(threads: int = typer.Option(4, help="Threads do worker")):
-    """Desenvolvimento: worker + orquestrador num terminal só."""
-    proc = subprocess.Popen([sys.executable, "-m", "dramatiq", "studio.tasks",
-                             "--processes", "1", "--threads", str(threads)])
+def openapi():
+    """Imprime o OpenAPI da API (o frontend gera os tipos a partir dele: cd web && npm run gen:api)."""
+    import json
+
+    from studio.api.app import create_app
+    typer.echo(json.dumps(create_app().openapi(), ensure_ascii=False, indent=1))
+
+
+@app.command()
+def web(host: str = typer.Option(settings.web_host, help="Endereço (padrão: só esta máquina)"),
+        port: int = typer.Option(settings.web_port),
+        reload: bool = typer.Option(False, help="Recarrega a API quando o código muda")):
+    """Interface web e API (http://localhost:8000). Não roda os workers: use `studio up --web`."""
+    typer.echo(f"Revisio Studio em http://{host}:{port}  (API em /docs)")
+    sys.exit(subprocess.call(_web_cmd(host, port, reload)))
+
+
+@app.command()
+def up(threads: int = typer.Option(4, help="Threads do worker"),
+       with_web: bool = typer.Option(False, "--web", help="Sobe também a interface web e a API"),
+       host: str = typer.Option(settings.web_host, help="Endereço da interface (com --web)"),
+       port: int = typer.Option(settings.web_port, help="Porta da interface (com --web)"),
+       reload: bool = typer.Option(False, help="Recarrega a API quando o código muda (com --web)")):
+    """Worker + orquestrador num terminal só (e, com --web, a interface em http://localhost:8000)."""
+    procs = [subprocess.Popen([sys.executable, "-m", "dramatiq", "studio.tasks",
+                               "--processes", "1", "--threads", str(threads)])]
+    if with_web:
+        typer.echo(f"Interface em http://{host}:{port}")
+        procs.append(subprocess.Popen(_web_cmd(host, port, reload)))
     try:
         run_orchestrator()
     except KeyboardInterrupt:
         pass
     finally:
-        proc.terminate()
-        proc.wait(timeout=30)
+        for proc in procs:
+            proc.terminate()
+        for proc in procs:
+            proc.wait(timeout=30)
 
 
 if __name__ == "__main__":

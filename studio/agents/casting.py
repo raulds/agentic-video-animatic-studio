@@ -60,4 +60,4 @@ def validate(ctx: RunContext[StudioDeps], casting: Casting) -> Casting:
 
 
 async def run(deps: StudioDeps):
-    return await casting_agent.run("Escale as vozes.", deps=deps, model=creative_model())
+    return await casting_agent.run("Escale as vozes.", deps=deps, model=creative_model(deps))

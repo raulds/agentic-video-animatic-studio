@@ -13,14 +13,23 @@ def _provider() -> GoogleProvider:
     return GoogleProvider(api_key=settings.gemini_api_key)
 
 
-def creative_model() -> FallbackModel:
-    """Modelo principal com reserva: se o principal der erro (ex.: 503 de alta demanda), tenta o próximo."""
+def creative_model(deps=None):
+    """Modelo principal com reserva: se o principal der erro (ex.: 503 de alta demanda), tenta o próximo.
+
+    `deps` só é usado no modo sem custo, para o modelo falso montar uma saída coerente com o contexto.
+    """
+    if settings.studio_fake_models:
+        from studio import fakes
+        return fakes.model(deps)
     models = [GoogleModel(name, provider=_provider())
               for name in [settings.creative_model, *settings.creative_fallbacks]]
     return FallbackModel(*models)
 
 
-def fast_model() -> GoogleModel:
+def fast_model(deps=None):
+    if settings.studio_fake_models:
+        from studio import fakes
+        return fakes.model(deps)
     return GoogleModel(settings.fast_model, provider=_provider())
 
 

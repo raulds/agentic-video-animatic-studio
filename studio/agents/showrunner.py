@@ -38,4 +38,4 @@ def validate(ctx: RunContext[StudioDeps], concept: StoryConcept) -> StoryConcept
 
 
 async def run(deps: StudioDeps):
-    return await showrunner.run("Crie o conceito da história.", deps=deps, model=creative_model())
+    return await showrunner.run("Crie o conceito da história.", deps=deps, model=creative_model(deps))

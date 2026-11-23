@@ -144,7 +144,7 @@ def character_block(style: StyleBible, script: Script, names: list[str]) -> str:
 
 
 def _placeholder_mode(story) -> bool:
-    return story.options.get("images") == "placeholder"
+    return story.options.get("images") == "placeholder" or settings.studio_fake_models
 
 
 def make_reference(story_id, name: str) -> dict:
@@ -275,7 +275,8 @@ def make_line_audio(story_id, line_id: str) -> dict:
     with session() as s:
         repo.save_asset(s, story_id, "audio", owner, version, rel,
                         {"voice": voice, "style": style, "duration_s": duration,
-                         "model": tts.settings.tts_model}, costs.tts(line.text, duration))
+                         "model": "fake" if settings.studio_fake_models else tts.settings.tts_model},
+                        0.0 if settings.studio_fake_models else costs.tts(line.text, duration))
     return {"owner": owner, "version": version, "duration_s": round(duration, 2)}
 
 
@@ -381,7 +382,7 @@ def _sound_deps(story_id) -> SoundDeps:
 
 def fetch_sounds(story_id) -> dict:
     """Abastece a biblioteca pelo Freesound (CC0) com os sons que o storyboard pede."""
-    if not sounds.freesound_enabled():
+    if not sounds.freesound_enabled() or settings.studio_fake_models:
         with session() as s:
             repo.save_artifact(s, story_id, "sound_fetch", SoundFetch(skipped=True))
         return {"skipped": True}

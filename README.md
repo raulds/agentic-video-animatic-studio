@@ -22,6 +22,30 @@ Num terminal, suba os workers e o orquestrador:
 uv run studio up
 ```
 
+### Interface web (Fase 5A)
+
+```bash
+uv sync                                         # instala FastAPI e uvicorn
+cd web && npm install && npm run build && cd ..  # compila a interface (uma vez por atualização)
+uv run studio up --web                          # workers + orquestrador + interface
+```
+
+Abra **http://localhost:8000**. Só esta máquina acessa (127.0.0.1, sem login). A documentação da API fica em `/docs`.
+
+- **Painel:** o que espera você (roteiro, arte, vídeo, bíblia), o que está em produção, o que deu problema (com Tentar de novo e Aumentar orçamento), entrevistas pausadas e séries.
+- **Capítulo:** a barra de etapas, os botões da etapa atual (Aprovar, Pedir ajuste, Tentar de novo, Continuar com R$) e 7 abas: Conceito, Roteiro (falas com player e "Ouvir tudo", duração, plantações, vozes, versões), Arte (estilo e fichas, Refazer ficha), Storyboard e produção (shots com o veredito do Revisor, prompt, versões, Refazer imagem), Som, Vídeo (player, Refazer shot/fala/sonoplastia/edição, Baixar MP4) e Atividade (eventos, jobs, custos, execuções dos agentes).
+- **Histórias** e **Séries:** listas com filtros; a série mostra a bíblia, aprova e começa capítulos.
+- **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você.
+- **+ Nova história** cria uma história avulsa no modo rápido. A entrevista e a edição da bíblia no navegador chegam na Fase B; por enquanto, use `uv run studio new` no terminal.
+
+Desenvolvendo a interface: `uv run studio up --web --reload` num terminal e `cd web && npm run dev` noutro (http://localhost:5173). Mudou a API? `cd web && npm run gen:api` regenera os tipos.
+
+**Modo sem custo:** `STUDIO_FAKE_MODELS=1 uv run studio up --web` roda tudo sem chamar o Gemini (agentes com respostas de exemplo, vozes em silêncio, imagens placeholder). Serve para testar a interface e o fluxo por R$ 0; a barra superior mostra "Modo de teste".
+
+**Testes:** `uv run pytest` (precisa do Postgres e do Redis do compose; usa o banco `studio_test`, que é criado e zerado a cada rodada).
+
+### Pelo terminal
+
 Em outro, comece uma história. Toda história nova começa com uma **entrevista**:
 
 ```bash

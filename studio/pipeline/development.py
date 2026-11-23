@@ -12,8 +12,10 @@ import uuid
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_core import to_jsonable_python
 from sqlalchemy import String, cast, func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from studio import costs, events, observability, storage
+from studio.config import settings
 from studio.agents import interviewer, series_writer
 from studio.agents.interviewer import InterviewDeps
 from studio.agents.series_writer import SeriesDeps
@@ -30,6 +32,18 @@ DEFAULT_CHAPTERS = 5
 
 class DevelopmentError(ValueError):
     pass
+
+
+def upsert_client(slug: str) -> uuid.UUID:
+    """Lê clients/<slug>.toml e grava (ou atualiza) o perfil no banco."""
+    path = settings.clients_dir / f"{slug}.toml"
+    if not path.exists():
+        raise DevelopmentError(f"Não existe o perfil clients/{slug}.toml")
+    profile = ClientProfile.load(path).model_dump(mode="json")
+    with session() as s:
+        stmt = insert(Client).values(id=uuid.uuid4(), slug=slug, profile=profile)
+        s.execute(stmt.on_conflict_do_update(index_elements=[Client.slug], set_={"profile": profile}))
+        return s.scalar(select(Client.id).where(Client.slug == slug))
 
 
 def _cost(result) -> float:

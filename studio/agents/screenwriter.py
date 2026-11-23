@@ -86,5 +86,5 @@ def setup_problems(deps: StudioDeps, script: Script) -> list[str]:
 
 async def run(deps: StudioDeps):
     return await screenwriter.run(
-        "Escreva o roteiro a partir do conceito e do briefing.", deps=deps, model=creative_model()
+        "Escreva o roteiro a partir do conceito e do briefing.", deps=deps, model=creative_model(deps)
     )

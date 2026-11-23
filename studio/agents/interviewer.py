@@ -50,4 +50,4 @@ def validate(ctx: RunContext[InterviewDeps], turn: InterviewTurn) -> InterviewTu
 
 async def run(deps: InterviewDeps, user_message: str, history: list[ModelMessage] | None):
     return await interviewer.run(user_message, deps=deps, message_history=history or None,
-                                 model=creative_model())
+                                 model=creative_model(deps))

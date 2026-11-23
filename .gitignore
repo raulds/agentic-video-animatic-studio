@@ -4,3 +4,7 @@ __pycache__/
 *.pyc
 data/
 library/
+web/node_modules/
+web/dist/
+web/openapi.json
+dump.rdb

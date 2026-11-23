@@ -50,4 +50,4 @@ def validate(ctx: RunContext[StudioDeps], bible: StyleBible) -> StyleBible:
 
 
 async def run(deps: StudioDeps):
-    return await art_director.run("Defina a bíblia de estilo.", deps=deps, model=creative_model())
+    return await art_director.run("Defina a bíblia de estilo.", deps=deps, model=creative_model(deps))

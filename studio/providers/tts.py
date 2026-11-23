@@ -45,6 +45,9 @@ def _client() -> genai.Client:
 
 def synthesize(text: str, voice: str, style: str = "") -> bytes:
     """Retorna um WAV (24 kHz, mono, 16 bits)."""
+    if settings.studio_fake_models:
+        from studio import fakes
+        return fakes.silence_wav(text)
     block = {"type": "text", "text": text}
     if style:
         block["annotations"] = [{"type": "speech_metadata", "style": style}]

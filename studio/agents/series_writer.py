@@ -175,4 +175,4 @@ def validate(ctx: RunContext[SeriesDeps], bible: SeriesBible) -> SeriesBible:
 
 async def run(deps: SeriesDeps):
     prompt = "Revise a bíblia." if deps.previous else "Crie a bíblia."
-    return await series_writer.run(prompt, deps=deps, model=creative_model())
+    return await series_writer.run(prompt, deps=deps, model=creative_model(deps))

@@ -91,8 +91,8 @@ def validate(ctx: RunContext[SoundDeps], design: SoundDesign) -> SoundDesign:
 
 
 async def search_queries(deps: SoundDeps):
-    return await query_agent.run("Escreva as buscas.", deps=deps, model=fast_model())
+    return await query_agent.run("Escreva as buscas.", deps=deps, model=fast_model(deps))
 
 
 async def run(deps: SoundDeps):
-    return await sound_designer.run("Faça a sonoplastia.", deps=deps, model=creative_model())
+    return await sound_designer.run("Faça a sonoplastia.", deps=deps, model=creative_model(deps))

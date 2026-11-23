@@ -1,0 +1,40 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserRouter, RouterProvider } from 'react-router'
+import { Toaster } from 'sonner'
+import { Layout } from './components/Layout'
+import './index.css'
+import { DashboardPage } from './pages/DashboardPage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { SeriesListPage } from './pages/SeriesListPage'
+import { SeriesPage } from './pages/SeriesPage'
+import { StoriesPage } from './pages/StoriesPage'
+import { StoryPage } from './pages/StoryPage'
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true } },
+})
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { path: '/', element: <DashboardPage /> },
+      { path: '/historias', element: <StoriesPage /> },
+      { path: '/historias/:ref', element: <StoryPage /> },
+      { path: '/series', element: <SeriesListPage /> },
+      { path: '/series/:ref', element: <SeriesPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+])
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+      <Toaster position="bottom-right" richColors closeButton />
+    </QueryClientProvider>
+  </StrictMode>,
+)

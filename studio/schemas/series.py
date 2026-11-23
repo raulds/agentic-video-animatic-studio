@@ -16,6 +16,12 @@ from pydantic.json_schema import SkipJsonSchema
 SetupAction = Literal["planta", "reforça", "colhe"]
 
 
+def _sentence(text: str) -> str:
+    """Termina a frase com ponto (os campos vêm do modelo com ou sem pontuação)."""
+    text = text.strip()
+    return text if not text or text[-1] in ".!?" else text + "."
+
+
 class SeriesCharacter(BaseModel):
     name: str
     role: str = Field(description="Papel na série, ex.: protagonista, melhor amiga, rival, mentor")
@@ -102,8 +108,8 @@ class SeriesBible(BaseModel):
 
     def as_prompt(self, chapter: int | None = None) -> str:
         chars = "\n".join(
-            f"- {c.name} ({c.role}): {c.personality} Quer: {c.want}."
-            + (f" Obstáculo: {c.obstacle}." if c.obstacle else "") + f" Arco: {c.arc}"
+            f"- {c.name} ({c.role}): {_sentence(c.personality)} Quer: {_sentence(c.want)}"
+            + (f" Obstáculo: {_sentence(c.obstacle)}" if c.obstacle else "") + f" Arco: {_sentence(c.arc)}"
             + (f"\n  Visual (fixo): {c.visual_description}" if c.visual_description else "")
             + (f"\n  Voz: {c.voice_description}" if c.voice_description else "")
             for c in self.characters)
@@ -169,8 +175,8 @@ class SeriesBible(BaseModel):
         out = [f"# {self.title}", "", f"*{self.logline}*", "", "## Pontos principais", "",
                f"**Premissa:** {self.premise}", "", f"**Tom:** {self.tone}", "", f"**Mundo:** {self.world}", ""]
         for c in self.characters:
-            out.append(f"- **{c.name}** ({c.role}): {c.personality} Quer {c.want}."
-                       + (f" Obstáculo: {c.obstacle}." if c.obstacle else "") + f" Arco: {c.arc}")
+            out.append(f"- **{c.name}** ({c.role}): {_sentence(c.personality)} Quer {_sentence(c.want)}"
+                       + (f" Obstáculo: {_sentence(c.obstacle)}" if c.obstacle else "") + f" Arco: {_sentence(c.arc)}")
         if self.tropes:
             out += ["", "**Tropos:**"]
             out += [f"- {t.name} ({t.treatment}): {t.how}" for t in self.tropes]

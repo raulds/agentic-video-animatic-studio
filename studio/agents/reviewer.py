@@ -75,4 +75,4 @@ async def run(deps: ReviewDeps, image: Path, refs: dict[str, Path]):
     for name, path in refs.items():
         prompt += [f"Ficha de referência de {name}:", _image(path)]
     prompt.append("Revise a imagem do shot.")
-    return await reviewer_agent.run(prompt, deps=deps, model=creative_model())
+    return await reviewer_agent.run(prompt, deps=deps, model=creative_model(deps))

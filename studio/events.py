@@ -115,6 +115,18 @@ def _delivery_count(r: redis.Redis, stream: str, group: str, msg_id: str) -> int
     return info[0]["times_delivered"] if info else 0
 
 
+HEARTBEAT_TTL_S = 60
+
+
+def heartbeat(name: str) -> None:
+    """Sinal de vida de um processo (ex.: o orquestrador), lido pelo /api/system/health."""
+    _redis().set(f"studio:heartbeat:{name}", datetime.now(UTC).isoformat(), ex=HEARTBEAT_TTL_S)
+
+
+def alive(name: str) -> bool:
+    return bool(_redis().exists(f"studio:heartbeat:{name}"))
+
+
 def tail(story_id: str | None = None, since: str = "$", block_ms: int = 5000):
     """Lê o stream sem consumer group (para acompanhar ao vivo na CLI). Gera eventos."""
     r, stream, last = _redis(), settings.events_stream, since

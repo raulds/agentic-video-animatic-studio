@@ -91,5 +91,5 @@ def visual_setup_problems(deps: StudioDeps, board: Storyboard) -> list[str]:
 
 async def run(deps: StudioDeps):
     return await storyboarder.run(
-        "Crie o storyboard do roteiro aprovado.", deps=deps, model=creative_model()
+        "Crie o storyboard do roteiro aprovado.", deps=deps, model=creative_model(deps)
     )
