@@ -8,3 +8,7 @@ web/node_modules/
 web/dist/
 web/openapi.json
 dump.rdb
+
+# Perfis de clientes reais ficam fora do git (o clients/exemplo.toml é o modelo)
+clients/*.toml
+!clients/exemplo.toml

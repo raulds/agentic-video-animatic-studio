@@ -55,7 +55,7 @@ def _upsert_client(slug: str) -> uuid.UUID:
 @app.command()
 def new(
     idea: Annotated[str, typer.Option("--idea", "-i", help="A ideia da história (se faltar, a entrevista pergunta)")] = "",
-    client: str = typer.Option("revisio", help="Perfil em clients/<cliente>.toml"),
+    client: str = typer.Option(settings.default_client, help="Perfil em clients/<cliente>.toml"),
     duration: int = typer.Option(None, help="Duração alvo em segundos (a entrevista pergunta se faltar)"),
     chapters: int = typer.Option(None, help="Número de capítulos (1 = avulsa; a entrevista pergunta se faltar)"),
     format: str = typer.Option("9:16", help="9:16 ou 16:9"),
@@ -517,7 +517,7 @@ def series_new(
     idea: Annotated[str, typer.Option("--idea", "-i", help="A ideia da série")],
     chapters: int = typer.Option(5, help="Número de capítulos"),
     duration: int = typer.Option(45, help="Duração alvo de cada capítulo, em segundos"),
-    client: str = typer.Option("revisio"),
+    client: str = typer.Option(settings.default_client),
     format: str = typer.Option("9:16"),
     platform: str = typer.Option("instagram"),
     notes: str = typer.Option(""),

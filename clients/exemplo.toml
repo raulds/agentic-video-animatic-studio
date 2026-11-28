@@ -1,0 +1,20 @@
+# Perfil de marca de exemplo (fictícia). Copie para clients/<sua-marca>.toml ou crie pela interface (/clientes).
+# Tudo aqui vai para as instruções dos agentes; quanto mais concreto, melhores as histórias.
+
+name = "Horta na Janela"
+description = "App que ajuda quem mora em apartamento a cultivar temperos e verduras em vasos, com lembretes de rega e dicas para cada planta."
+audience = "Adultos de 25 a 40 anos que moram em apartamento em cidades grandes, curiosos sobre plantas mas sem experiência."
+tone = "Acolhedor e bem-humorado; ri dos erros de quem está começando sem fazer pouco deles."
+values = [
+  "começar pequeno",
+  "errar faz parte de aprender",
+  "um vaso já é uma horta",
+]
+never = [
+  "prometer colheita garantida",
+  "fazer o iniciante parecer bobo",
+  "linguagem de propaganda agressiva",
+]
+call_to_action = "nenhuma: o vídeo termina no gancho da história"
+visual_style = "Ilustração 2D aconchegante, traço suave, verdes e terracota com luz de fim de tarde."
+notes = "Marca fictícia, só para mostrar o formato do perfil."

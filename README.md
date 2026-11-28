@@ -1,7 +1,66 @@
 # Revisio Studio
 
-Estúdio agêntico que cria histórias em vídeo no formato animatic para Instagram e YouTube.
-Arquitetura: [docs/architecture.md](docs/architecture.md).
+Um estúdio de agentes de IA que transforma uma ideia em uma série de vídeos curtos no formato **animatic** (imagens ilustradas com movimento de câmera, vozes, sonoplastia e legendas) para Reels, Shorts e YouTube.
+
+Você conversa com um agente sobre a ideia, aprova a "bíblia" da série e, a cada capítulo, aprova o roteiro, a arte e o vídeo. O resto (escrever, desenhar, gravar as vozes, escolher os sons, montar e renderizar) é feito por agentes e por código, numa fila de trabalho que aguenta falhas.
+
+<!-- TODO: um GIF ou um MP4 curto de um capítulo pronto aqui. Ex.: ![Capítulo de exemplo](docs/exemplo.gif) -->
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    U([Você]) <--> E[Estrategista<br/>entrevista]
+    E --> B[Roteirista da Série<br/>bíblia]
+    B -->|⏸ aprovar| C[Showrunner<br/>conceito]
+    C --> R[Roteirista<br/>+ vozes TTS]
+    R -->|⏸ aprovar| A[Diretor de Arte<br/>estilo e fichas]
+    A -->|⏸ aprovar| S[Storyboarder<br/>shots]
+    S --> P[Imagens + Revisor<br/>multimodal]
+    P --> SD[Sonoplasta]
+    SD --> ED[Edição<br/>timeline]
+    ED --> F[ffmpeg<br/>render]
+    F -->|⏸ aprovar| V([MP4])
+```
+
+- **O LLM planeja, o código executa.** Cada agente ([Pydantic AI](https://ai.pydantic.dev)) devolve um artefato validado (roteiro, storyboard, sonoplastia). Gerar imagem, gravar voz, montar a timeline e renderizar são tarefas determinísticas.
+- **Os agentes não conversam entre si.** Cada um lê o estado da história no Postgres e grava o seu artefato; um orquestrador (máquina de estados idempotente) decide o próximo passo e enfileira só o que falta.
+- **O áudio dita o tempo.** As vozes são gravadas antes da edição e a duração real de cada fala define quanto tempo cada imagem fica na tela. No modo de duração exata, o vídeo fecha no alvo ao quadro, sem acelerar nem cortar vozes.
+- **Continuidade entre capítulos.** O que você aprova vira o *cânone* da série (vozes, estilo, visual de cada personagem), e a bíblia controla arcos, plantações e tropos capítulo a capítulo.
+- **Um revisor olha cada imagem.** Um agente multimodal compara a imagem com as fichas dos personagens; se reprovar, a imagem é refeita com o prompt corrigido.
+
+## O que dá trabalho num sistema assim (e foi resolvido)
+
+- **Custo sob controle:** cada chamada é contabilizada em reais, cada história tem um teto de gasto e pausa antes de passar dele. O primeiro teste com imagens reais (história de 30 s) custou R$ 6,96.
+- **Falhas são normais:** retry para 429/5xx, modelos de reserva quando o principal falha, jobs travados detectados e refeitos, um supervisor que reinicia workers que caem e devolve o trabalho deles para a fila, timeout no ffmpeg e descarte de áudio quando o TTS desanda.
+- **Nada é sobrescrito:** todo artefato e todo asset é versionado. Dá para refazer só o shot 7, só uma fala, com uma instrução ("a Ana sorrindo"), sem refazer o resto.
+- **Humano no circuito:** checkpoints de aprovação nos pontos criativos, edição manual de falas e da bíblia (conferida ao vivo com as mesmas regras do agente) e histórico com comparação e restauração.
+- **Testável de graça:** `STUDIO_FAKE_MODELS=1` troca todos os modelos por respostas de exemplo, vozes em silêncio e imagens placeholder. Os testes rodam contra Postgres e Redis de verdade.
+
+## Stack
+
+Python 3.12 · Pydantic AI · Gemini (texto, imagem e TTS) · PostgreSQL + SQLAlchemy + Alembic · Redis Streams · Dramatiq · ffmpeg · FastAPI + SSE · React + Vite + TypeScript + Tailwind + TanStack Query · Logfire
+
+A arquitetura completa está em [docs/architecture.md](docs/architecture.md).
+
+## Rodando sem custo
+
+```bash
+cp .env.example .env
+uv sync
+podman-compose up -d          # Postgres + Redis (ou: docker compose up -d)
+uv run alembic upgrade head
+cd web && npm install && npm run build && cd ..
+STUDIO_FAKE_MODELS=1 uv run studio up --web
+```
+
+Abra http://localhost:8000 e clique em **+ Nova história**. Para gerar de verdade, preencha `GEMINI_API_KEY` no `.env` e rode sem `STUDIO_FAKE_MODELS`. O perfil de marca usado pelos agentes fica em `clients/<cliente>.toml`; o [clients/exemplo.toml](clients/exemplo.toml) é o modelo.
+
+> O projeto nasceu para criar séries para a Revisio, um app de revisão para provas de residência médica, por isso os agentes e a interface estão em português e o Estrategista é especializado em retenção de vídeos curtos.
+
+---
+
+# Guia completo
 
 ## Preparação
 

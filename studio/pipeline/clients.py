@@ -32,7 +32,9 @@ def path_for(slug: str):
 
 def list_profiles() -> list[tuple[str, ClientProfile]]:
     out = []
-    for path in sorted(settings.clients_dir.glob("*.toml")):
+    # O cliente padrão vem primeiro: é o que a interface já deixa escolhido.
+    paths = sorted(settings.clients_dir.glob("*.toml"), key=lambda p: (p.stem != settings.default_client, p.stem))
+    for path in paths:
         try:
             out.append((path.stem, ClientProfile.load(path)))
         except Exception:

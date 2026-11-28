@@ -867,7 +867,7 @@ export interface paths {
         put?: never;
         /**
          * Create Interview
-         * @description Cria a entrevista e já faz a primeira pergunta (se o Entrevistador falhar, a página oferece começar).
+         * @description Cria a entrevista e já faz a primeira pergunta (se o Estrategista falhar, a página oferece começar).
          */
         post: operations["create_interview_api_interviews_post"];
         delete?: never;
@@ -904,7 +904,7 @@ export interface paths {
         put?: never;
         /**
          * Send Message
-         * @description Sua resposta (ou uma das opções clicáveis). O Entrevistador atualiza a ficha e pergunta de novo.
+         * @description Sua resposta (ou uma das opções clicáveis). O Estrategista atualiza a ficha e pergunta de novo.
          */
         post: operations["send_message_api_interviews__ref__messages_post"];
         delete?: never;
@@ -944,7 +944,7 @@ export interface paths {
         put?: never;
         /**
          * Stream Turn
-         * @description Uma rodada com a mensagem do Entrevistador chegando enquanto é escrita.
+         * @description Uma rodada com a mensagem do Estrategista chegando enquanto é escrita.
          *
          *     Responde NDJSON, uma linha por evento: {"type": "delta", "text": <mensagem até agora>},
          *     {"type": "reset"} (o validador recusou e o modelo recomeçou), {"type": "done", "turn": TurnOut}
@@ -968,7 +968,7 @@ export interface paths {
         put?: never;
         /**
          * Decide
-         * @description "Decide você": o Entrevistador escolhe a melhor opção para o ponto atual e segue.
+         * @description "Decide você": o Estrategista escolhe a melhor opção para o ponto atual e segue.
          */
         post: operations["decide_api_interviews__ref__decide_post"];
         delete?: never;
@@ -1751,11 +1751,8 @@ export interface components {
              * @description Formato dos capítulos (vazio = caso; na entrevista, vazio = o Estrategista pergunta)
              */
             episode_mode?: ("caso" | "pergunta") | null;
-            /**
-             * Client
-             * @default revisio
-             */
-            client: string;
+            /** Client */
+            client?: string;
         };
         /** CreateSeries */
         CreateSeries: {
@@ -1815,11 +1812,8 @@ export interface components {
              * @description Formato dos capítulos (vazio = caso; na entrevista, vazio = o Estrategista pergunta)
              */
             episode_mode?: ("caso" | "pergunta") | null;
-            /**
-             * Client
-             * @default revisio
-             */
-            client: string;
+            /** Client */
+            client?: string;
         };
         /** CreateStory */
         CreateStory: {
@@ -1869,11 +1863,8 @@ export interface components {
              * @default false
              */
             exact_duration: boolean;
-            /**
-             * Client
-             * @default revisio
-             */
-            client: string;
+            /** Client */
+            client?: string;
         };
         /** Dashboard */
         Dashboard: {

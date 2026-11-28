@@ -57,6 +57,7 @@ def database(tmp_path_factory):
     command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
     settings.data_dir = tmp_path_factory.mktemp("data")
     settings.library_dir = tmp_path_factory.mktemp("library")
+    settings.default_client = "exemplo"   # independe do DEFAULT_CLIENT do seu .env
     from studio import events
     events._redis().delete(settings.events_stream)
     yield
@@ -79,4 +80,4 @@ def no_queue(monkeypatch):
 @pytest.fixture
 def client_id():
     from studio.pipeline import development
-    return development.upsert_client("revisio")
+    return development.upsert_client("exemplo")

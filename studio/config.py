@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     data_dir: Path = ROOT / "data"
     library_dir: Path = ROOT / "library"     # biblioteca de sons (fora do git)
     clients_dir: Path = ROOT / "clients"
+    default_client: str = "exemplo"          # perfil usado quando o pedido não diz o cliente
     prompts_dir: Path = ROOT / "studio" / "prompts"
 
 

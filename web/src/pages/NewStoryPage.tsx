@@ -31,9 +31,11 @@ export function NewStoryPage() {
   const episodeMode = kind === 'avulsa' || mode === 'ask' ? null : mode
   const [opts, setOpts] = useState({
     format: '9:16' as '9:16' | '16:9', platform: 'instagram' as 'instagram' | 'youtube_shorts' | 'youtube',
-    images: 'gemini' as 'gemini' | 'placeholder', review: true, budget_brl: 8, notes: '', client: 'revisio',
+    images: 'gemini' as 'gemini' | 'placeholder', review: true, budget_brl: 8, notes: '', client: '',
     exact_duration: true,
   })
+  // Vazio = o primeiro da lista, que é o cliente padrão do estúdio (DEFAULT_CLIENT).
+  const client = opts.client || clients.data?.[0]?.slug || undefined
   const set = <K extends keyof typeof opts>(key: K, value: (typeof opts)[K]) => setOpts((o) => ({ ...o, [key]: value }))
 
   const duration = durationChoice === 'ask' ? null : durationChoice === 'other' ? otherDuration : Number(durationChoice)
@@ -43,7 +45,7 @@ export function NewStoryPage() {
   async function startInterview(e: FormEvent) {
     e.preventDefault()
     const body: Schemas['CreateInterview'] = {
-      ...opts, idea: idea.trim(), kind: kind === 'ask' ? null : kind,
+      ...opts, client, idea: idea.trim(), kind: kind === 'ask' ? null : kind,
       chapters: kind === 'serie' ? chapters : null, duration, episode_mode: episodeMode,
     }
     const detail = await interview.mutateAsync(body)
@@ -52,13 +54,13 @@ export function NewStoryPage() {
   }
 
   async function startQuickStory() {
-    const story = await quickStory.mutateAsync({ ...opts, idea: idea.trim(), duration: duration ?? 45 })
+    const story = await quickStory.mutateAsync({ ...opts, client, idea: idea.trim(), duration: duration ?? 45 })
     toast.success('História criada. O conceito já está sendo escrito.')
     navigate(`/historias/${story.short_id}`)
   }
 
   async function startQuickSeries() {
-    const res = await quickSeries.mutateAsync({ ...opts, idea: idea.trim(), chapters, duration: duration ?? 45, episode_mode: episodeMode })
+    const res = await quickSeries.mutateAsync({ ...opts, client, idea: idea.trim(), chapters, duration: duration ?? 45, episode_mode: episodeMode })
     toast.success('Série criada. O Roteirista da Série está escrevendo a bíblia.')
     navigate(`/series/${res.short_id}`)
   }
@@ -133,8 +135,8 @@ export function NewStoryPage() {
                 </Select>
               </Field>
               <Field label="Cliente">
-                <Select value={opts.client} onChange={(e) => set('client', e.target.value)}>
-                  {(clients.data ?? [{ slug: 'revisio', name: 'Revisio' }]).map((c) => (
+                <Select value={client ?? ''} onChange={(e) => set('client', e.target.value)}>
+                  {(clients.data ?? []).map((c) => (
                     <option key={c.slug} value={c.slug}>{c.name}</option>
                   ))}
                 </Select>

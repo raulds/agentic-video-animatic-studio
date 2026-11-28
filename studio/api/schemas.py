@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from studio.config import settings
 from studio.schemas import ClientProfile, TargetQuestion
 from studio.schemas.interview import StorySheet
 from studio.schemas.series import EpisodeMode, SeriesBible
@@ -392,7 +393,7 @@ class CreateStory(BaseModel):
     review: bool = True
     budget_brl: float = Field(8.0, gt=0)
     exact_duration: bool = Field(False, description="O vídeo fecha exatamente na duração (ao quadro)")
-    client: str = "revisio"
+    client: str = Field(default_factory=lambda: settings.default_client)
 
 
 class Feedback(BaseModel):
@@ -472,7 +473,7 @@ class CreateInterview(BaseModel):
     exact_duration: bool = Field(False, description="O vídeo fecha exatamente na duração (ao quadro)")
     episode_mode: EpisodeMode | None = Field(None, description="Formato dos capítulos (vazio = caso; na entrevista, "
                                              "vazio = o Estrategista pergunta)")
-    client: str = "revisio"
+    client: str = Field(default_factory=lambda: settings.default_client)
 
 
 class Message(BaseModel):
@@ -497,7 +498,7 @@ class CreateSeries(BaseModel):
     exact_duration: bool = Field(False, description="O vídeo fecha exatamente na duração (ao quadro)")
     episode_mode: EpisodeMode | None = Field(None, description="Formato dos capítulos (vazio = caso; na entrevista, "
                                              "vazio = o Estrategista pergunta)")
-    client: str = "revisio"
+    client: str = Field(default_factory=lambda: settings.default_client)
 
 
 class SaveBible(BaseModel):
