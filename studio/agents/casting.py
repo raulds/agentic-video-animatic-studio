@@ -3,7 +3,7 @@
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 from studio.agents.deps import StudioDeps
-from studio.llm import creative_model
+from studio.llm import fast_model
 from studio.providers.tts import VOICES
 from studio.schemas import Casting
 from studio.schemas.story import NARRATOR
@@ -60,4 +60,4 @@ def validate(ctx: RunContext[StudioDeps], casting: Casting) -> Casting:
 
 
 async def run(deps: StudioDeps):
-    return await casting_agent.run("Escale as vozes.", deps=deps, model=creative_model(deps))
+    return await casting_agent.run("Escale as vozes.", deps=deps, model=fast_model(deps))

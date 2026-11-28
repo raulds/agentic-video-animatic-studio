@@ -2,7 +2,6 @@
 plantações proporcionais, replanejamento do arco e a entrevista em streaming."""
 
 import asyncio
-import shutil
 
 import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart, UserPromptPart
@@ -40,9 +39,18 @@ def _to(story_id, stage: str):
 
 # ------------------------------------------------------------------ C5
 
+DRAFT_PROFILE = """name = "Revisio"
+description = "HIPÓTESE: app de revisão para provas."
+audience = "Estudantes"
+tone = "Leve"
+call_to_action = "Baixe o app"
+"""
+
+
 @pytest.fixture
 def clients_dir(tmp_path, monkeypatch):
-    shutil.copy(settings.clients_dir / "revisio.toml", tmp_path / "revisio.toml")
+    """Um perfil rascunho próprio do teste (o clients/revisio.toml de verdade muda com o uso)."""
+    (tmp_path / "revisio.toml").write_text(DRAFT_PROFILE, encoding="utf-8")
     monkeypatch.setattr(settings, "clients_dir", tmp_path)
     return tmp_path
 

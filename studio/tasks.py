@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import dramatiq
 from dramatiq.brokers.redis import RedisBroker
 from dramatiq.middleware import CurrentMessage
+from dramatiq.middleware.time_limit import TimeLimitExceeded
 from google.genai import errors as genai_errors
 from pydantic_ai.exceptions import ModelHTTPError
 
@@ -18,6 +19,7 @@ from studio.config import settings
 from studio.db import session
 from studio.db.models import Job
 from studio.pipeline import work
+from studio.pipeline.orchestrator import TIME_LIMIT_S
 from studio.providers.image import ImageQuotaError
 from studio.worker_status import WorkerStatus
 
@@ -33,8 +35,11 @@ dramatiq.set_broker(broker)
 MAX_RETRIES = settings.max_job_attempts - 1
 
 
-def retriable(e: Exception) -> bool:
-    """Erros temporários (429, 5xx, timeout) valem nova tentativa; erro de configuração/cota, não."""
+def retriable(e: BaseException) -> bool:
+    """Erros temporários (429, 5xx, timeout, tempo do job esgotado) valem nova tentativa; erro de
+    configuração/cota, não."""
+    if isinstance(e, TimeLimitExceeded):
+        return True
     if isinstance(e, ImageQuotaError):
         return False
     if isinstance(e, genai_errors.ClientError):
@@ -77,18 +82,25 @@ def run_job(job_id: str) -> None:
 
     try:
         result = work.execute(story_id, key)
-    except Exception as e:
+    except (Exception, TimeLimitExceeded) as e:
+        # TimeLimitExceeded herda de BaseException: sem pegá-lo aqui, o job ficava "running" para
+        # sempre depois da última tentativa e a história parava esperando por ele.
         retries = CurrentMessage.get_current_message().options.get("retries", 0)
         final = not retriable(e) or retries >= MAX_RETRIES
         log.warning("job %s falhou (tentativa %s, final=%s): %r", key, attempt, final, e)
+        if isinstance(e, TimeLimitExceeded):
+            limit = TIME_LIMIT_S.get(CurrentMessage.get_current_message().actor_name, 0) // 60
+            error = f"Tempo esgotado: a tentativa passou de {limit} min"
+        else:
+            error = f"{type(e).__name__}: {e}"
         with session() as s:
             job = s.get(Job, job_id)
-            job.error = f"{type(e).__name__}: {e}"[:4000]
+            job.error = error[:4000]
             if final:
                 job.status, job.finished_at = "failed", datetime.now(UTC)
         if final:
             type_, entity = event_type(key, "failed")
-            events.publish(type_, story_id, entity_id=entity, error=str(e)[:500])
+            events.publish(type_, story_id, entity_id=entity, error=error[:500])
             return
         raise    # o Dramatiq tenta de novo com backoff
 
@@ -103,27 +115,27 @@ _common = dict(max_retries=MAX_RETRIES, min_backoff=5_000, max_backoff=120_000,
                retry_when=lambda retries, e: retries < MAX_RETRIES and retriable(e))
 
 
-@dramatiq.actor(queue_name="agents", time_limit=10 * 60_000, **_common)
+@dramatiq.actor(queue_name="agents", time_limit=TIME_LIMIT_S["agent_task"] * 1000, **_common)
 def agent_task(job_id: str) -> None:
     run_job(job_id)
 
 
-@dramatiq.actor(queue_name="media.image", time_limit=4 * 60_000, **_common)
+@dramatiq.actor(queue_name="media.image", time_limit=TIME_LIMIT_S["image_task"] * 1000, **_common)
 def image_task(job_id: str) -> None:
     run_job(job_id)
 
 
-@dramatiq.actor(queue_name="media.audio", time_limit=4 * 60_000, **_common)
+@dramatiq.actor(queue_name="media.audio", time_limit=TIME_LIMIT_S["audio_task"] * 1000, **_common)
 def audio_task(job_id: str) -> None:
     run_job(job_id)
 
 
-@dramatiq.actor(queue_name="render", time_limit=20 * 60_000, **_common)
+@dramatiq.actor(queue_name="render", time_limit=TIME_LIMIT_S["render_task"] * 1000, **_common)
 def render_task(job_id: str) -> None:
     run_job(job_id)
 
 
-@dramatiq.actor(queue_name="series", time_limit=10 * 60_000, max_retries=0)
+@dramatiq.actor(queue_name="series", time_limit=TIME_LIMIT_S["series_task"] * 1000, max_retries=0)
 def series_task(series_id: str, feedback: str | None = None, kind: str = "bible") -> None:
     """Escreve ou revisa a bíblia de uma série, ou prepara uma proposta de ajuste do arco (`kind`).
 

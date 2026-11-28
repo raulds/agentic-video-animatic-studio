@@ -43,10 +43,13 @@ Abra **http://localhost:8000**. Só esta máquina acessa (127.0.0.1, sem login).
 - **Série:** a bíblia em abas (Visão geral, Arco longo com a linha do tempo, Arco curto com o molde e o caso de cada capítulo, **Plantações** em matriz capítulo a capítulo com ✓ do que os roteiros aprovados já fizeram, Tropos, Capítulos, Versões e o Texto completo). Botões: **Aprovar bíblia** (e começar o capítulo 1), **Pedir ajuste ao agente**, **Editar** (formulário completo; capítulos já produzidos ficam travados; cada mudança é conferida ao vivo com as mesmas regras do agente), **Reabrir entrevista**, **Baixar .md**. Toda versão fica no histórico (agente ou você, com nota e data da aprovação), com **Ver**, **Comparar com a atual** e **Restaurar**.
 - **Capítulos:** o próximo só começa depois que a **arte do anterior for aprovada** (assim os personagens herdam o visual); **Começar mesmo assim** força, avisando. Ao lado de **Começar capítulo N**, a **previsão de custo** (média dos capítulos prontos, com refações) ou o teto por capítulo. Na CLI: `studio series chapter <id> N --force`.
 - **Ajuste do arco (sob demanda):** depois que o roteiro de um capítulo é aprovado, a série oferece **Propor ajustes do arco**. O Roteirista da Série lê os roteiros aprovados e propõe mudanças nos capítulos seguintes; você vê a diferença campo a campo e escolhe **Aceitar** (vira uma versão nova, já aprovada) ou **Descartar**. Só custa quando você pede.
-- **Entrevista ao vivo:** a mensagem do Entrevistador aparece enquanto é escrita (a saída do agente é JSON nativo do modelo, que chega aos poucos).
+- **Entrevista ao vivo:** a mensagem do Estrategista aparece enquanto é escrita (a saída do agente é JSON nativo do modelo, que chega aos poucos).
 - **Sons** (`/sons`): a biblioteca com tipo, duração, licença, tags, player e filtros; **Importar arquivo** (normaliza para FLAC) e **Buscar no Freesound** (precisa de `FREESOUND_API_KEY`).
 - **Clientes** (`/clientes`): o perfil de cada marca (o `clients/<slug>.toml`), com aviso enquanto tiver campos marcados como HIPÓTESE; **Salvar** grava o arquivo e o banco (vale para os próximos passos dos agentes, inclusive de histórias em andamento) e **Novo cliente**.
 - **Workers** (`/workers`): os processos vivos e o que cada thread está fazendo agora (qual job, de qual história, há quanto tempo), as filas do Dramatiq (esperando, com workers, para tentar de novo, mortas), os jobs rodando e na fila (com "esperando nova tentativa" e "sem worker" para job perdido), quantos jobs de cada tipo terminaram na última hora e o tempo médio, e as falhas das últimas 24 h. Atualiza sozinha.
+  - **Reiniciar** (num processo) e **Reiniciar workers** (no topo): mata o worker na hora, junto com o que ele abriu (um ffmpeg travado, por exemplo), devolve para a fila o que ele estava fazendo e sobe outro. As tarefas interrompidas recomeçam do zero. Uma thread que passa muito do tempo normal da tarefa fica amarela, com "parece travada".
+  - **Supervisor:** o `studio up` (e o `studio worker`) vigia o worker. Se ele cair, sobe outro em 2 s; ao subir, devolve para a fila o que workers mortos tinham pegado; no Ctrl+C, não deixa nenhum worker nem ffmpeg para trás. Um comando ffmpeg que passar de 15 min (`FFMPEG_TIMEOUT_S`) é interrompido e o job tenta de novo.
+  - **Jobs travados:** o tempo máximo de cada tentativa é 30 min para agentes, 6 min para imagens, 4 min para falas e 20 min para render. A cada 30 s, o orquestrador procura jobs que ninguém está executando e cuja tentativa passou desse tempo (mais 5 min de folga): na primeira vez, cria uma tentativa nova sozinho; se travar de novo, a história para com o motivo e espera **Tentar de novo**. `uv run studio jobs [<história>]` mostra o que está rodando, há quanto tempo, se algum worker está com o job e o último erro. Uma fala em que o TTS desanda (áudio sem fim ou longo demais para o texto) é descartada e gerada de novo.
 - **Histórias** e **Séries:** listas com filtros e **Mostrar arquivadas**. Arquivar uma série tira ela e os capítulos do Painel.
 - **Ao vivo:** a tela se atualiza sozinha pelos eventos (SSE) e avisa quando algo passa a esperar você (inclusive "Bíblia pronta"). O sino no topo liga as **notificações do sistema**, que avisam mesmo com a aba em segundo plano.
 
@@ -64,12 +67,12 @@ Em outro, comece uma história. Toda história nova começa com uma **entrevista
 uv run studio new                      # ou: uv run studio new --idea "sua ideia"
 ```
 
-O **Entrevistador** conversa com você no terminal, uma pergunta por vez, e oferece opções quando você não souber o que responder. Ele preenche a **ficha da história**: formato (avulsa ou série), duração, público, premissa, protagonistas, tom, arco longo, arco curto, plantações, tropos, marca e o que não pode acontecer. O código só deixa a entrevista terminar quando os campos obrigatórios estão preenchidos.
+O **Estrategista** (estrategista de conteúdo para Instagram, focado em retenção e crescimento de vídeos curtos e no nicho de residência médica) conversa com você no terminal, uma pergunta por vez, e oferece opções quando você não souber o que responder. Ele aponta o risco quando uma escolha prejudica a retenção (começo lento, final que fecha tudo) e preenche a **ficha da história**: formato (avulsa ou série), duração, público, premissa e gancho, protagonistas, tom, arco longo, arco curto, **como cada capítulo termina** (caso fechado ou pergunta no final), **interação com o público** (o que faz comentar, enviar e salvar), plantações, tropos, marca e o que não pode acontecer. No resumo final, ele dá uma leitura de retenção: o maior risco e as métricas para olhar nos primeiros capítulos. O código só deixa a entrevista terminar quando os campos obrigatórios estão preenchidos.
 
 | Comando na entrevista | O que faz |
 |---|---|
 | `/ficha` | Mostra o que já foi decidido e o que falta |
-| `/decide` | Deixa o Entrevistador decidir o ponto atual |
+| `/decide` | Deixa o Estrategista decidir o ponto atual |
 | `/rascunho` | Encerra agora; o que faltar, o Roteirista decide |
 | `/sair` (ou Ctrl+C) | Pausa; continue com `studio interview resume <id>` |
 
@@ -104,9 +107,20 @@ uv run studio status <id>     # etapa, jobs, versões, tokens, caminho do vídeo
 
 ```bash
 uv run studio series chapter <série> 2                                    # começa o capítulo 2 (bíblia aprovada)
+uv run studio series chapter <série> 2 -q @questao.txt -a C -e @comentario.txt   # ...com a questão-alvo
+uv run studio series format <série> pergunta                              # muda o formato (caso | pergunta)
 uv run studio series list
 uv run studio series new --idea "sua ideia" --chapters 5 --duration 45   # modo rápido: bíblia sem entrevista
 ```
+
+**Questão-alvo.** Ao começar um capítulo (no navegador, o botão Começar abre um formulário), dá para colar a questão de prova que o capítulo vai encenar: enunciado com alternativas, gabarito e, se quiser, o comentário. O caso usa os dados clínicos dela, a conduta dita na história segue o gabarito e, no modo pergunta, as 3 opções do final saem do gabarito e dos 2 distratores mais tentadores. Sem questão, o Roteirista monta o caso pelo tema da bíblia.
+
+**Como cada capítulo termina** (`episode_mode`, na série):
+
+- **Caso fechado** (padrão): o caso abre e fecha no capítulo, com um gancho para o próximo.
+- **Pergunta no final:** o capítulo para na decisão clínica, e o Narrador dá as 3 opções (A, B ou C) para o público comentar. O capítulo seguinte abre com a resposta: o que ela escolheu, o que aconteceu e o gabarito em uma frase. A bíblia diz, capítulo a capítulo, o tema da questão e se ela acerta ou erra (ela erra cerca de 1 em cada 3, numa piora reversível e corrigida a tempo). O último capítulo responde e fecha a temporada sem pergunta nova. A pergunta de cada roteiro aprovado é passada sozinha para o capítulo seguinte. O validador recusa o roteiro que não abre com a resposta, que não termina no Narrador com A, B e C, ou em que a escolha dela contradiz a bíblia.
+
+Mudar o formato de uma série que já tem bíblia (em **Mudar duração e formato**, na visão geral, ou `studio series format`) pede ao Roteirista da Série uma versão nova da bíblia nesse formato; os capítulos já produzidos não mudam e a versão nova espera sua aprovação.
 
 Cada capítulo vira uma história normal, com aprovações, revisor, custo e orçamento próprios. Todos os agentes recebem a bíblia, o que este capítulo precisa **plantar, reforçar e colher**, e um resumo do **que já aconteceu** (montado dos roteiros aprovados dos capítulos anteriores, sem custo de API).
 
@@ -144,7 +158,7 @@ Nada é sobrescrito: cada artefato e cada asset ganha uma nova versão no Postgr
 
 | Agente | Arquivo | Saída |
 |---|---|---|
-| Entrevistador | `studio/agents/interviewer.py` | `InterviewTurn` (ficha + próxima pergunta) |
+| Estrategista | `studio/agents/interviewer.py` | `InterviewTurn` (ficha + próxima pergunta) |
 | Showrunner | `studio/agents/showrunner.py` | `StoryConcept` |
 | Roteirista | `studio/agents/screenwriter.py` | `Script` |
 | Diretor de Arte | `studio/agents/art_director.py` | `StyleBible` |
@@ -173,10 +187,24 @@ A biblioteca de sons fica em `library/` (fora do git) e no Postgres, e é reapro
 ## Qualidade e custo
 
 - **Vozes gravadas na etapa do roteiro:** você aprova o roteiro já sabendo a duração real (`studio show <id> audio` lista os áudios). Se o vídeo estimado passar mais de 25% do alvo, o Roteirista recebe um pedido automático de corte, no máximo 2 vezes.
+- **Duração exata** (opção em Nova história, ou `--exact`): o vídeo fecha no alvo, ao quadro (ex.: 179 s = 2:59, o máximo do Reels). O Roteirista mira de 88% a 103% do alvo; com as vozes gravadas, se o vídeo estimado ficar abaixo de 88% ou acima de 104%, o roteiro volta pedindo mais fala ou um corte (até 2 vezes seguidas). Na edição, `pipeline/fit.py` completa ou tira a diferença só nos respiros (o fim de cada shot depois da fala e os shots sem fala); as vozes nunca são aceleradas nem cortadas.
+  - **Mudar a duração de uma série:** botão **Mudar duração** na visão geral da série, ou `studio series duration <série> 179 --chapters`. Vale para os próximos capítulos; com `--chapters`, também para os já criados.
+  - **Reabrir o roteiro** de um capítulo aprovado (até com o vídeo pronto): botão **Reabrir roteiro**, ou `studio reopen <capítulo> "pedido" --duration 179 --exact`. Ficam o conceito, a arte e as fichas; vozes, storyboard, imagens, som e vídeo são refeitos, e a arte não pede aprovação de novo. O gasto anterior continua contando no orçamento.
 - **Revisor:** cada imagem de shot é comparada com as fichas dos personagens. Se for reprovada, ele escreve uma descrição corrigida e a imagem é refeita uma vez (no máximo 2 imagens por shot). Se a segunda também for reprovada, o `status` mostra um aviso para você decidir (`studio redo`). `studio show <id> storyboard` mostra o veredito de cada shot. `studio new --no-review` desliga o Revisor.
 - **Orçamento:** cada história tem um teto de gasto (padrão R$ 8, ou `studio new --budget 5`). Ao atingir o teto, ela pausa antes de gastar mais; para continuar, use `studio retry <id> --budget 12`.
 - **Custo:** `studio status` mostra o custo em reais por categoria, contando todas as versões. Os preços ficam em `studio/config.py` (`prices`) e o câmbio em `USD_BRL` no `.env`.
 - **Logfire (opcional):** crie um projeto em [logfire.pydantic.dev](https://logfire.pydantic.dev), gere um token de escrita e coloque `LOGFIRE_TOKEN=...` no `.env`. Você passa a ver cada prompt, resposta, validação, tokens e tempo de cada agente.
 
 Os prompts ficam em `studio/prompts/`, os modelos em `.env`/`studio/config.py` e o perfil de cada cliente em `clients/<cliente>.toml`.
+
+Os agentes usam três grupos de modelo (`studio/llm.py`), cada um com reservas se o principal falhar:
+
+| Grupo | Variável | Padrão | Agentes |
+|---|---|---|---|
+| Escrita | `WRITER_MODEL` | `gemini-4-argon` | Estrategista, Roteirista da Série, Showrunner, Roteirista, Diretor de Arte, Storyboarder |
+| Revisão | `CREATIVE_MODEL` | `gemini-4-hydrogen` | Revisor |
+| Rápido | `FAST_MODEL` | `gemini-3.8-flash` | Escalação, Sonoplasta |
+| Imagem | `IMAGE_MODEL` | `gemini-3-pro-image` (Nano Banana Pro) | fichas de referência e imagens dos shots |
+
+O custo usa `prices` em `config.py`; `price_changes` troca o preço numa data (o Argon passa de US$ 2/10 para 4/20 por 1M tokens em 1º/dez/2026). Cada imagem do Nano Banana Pro custa cerca de US$ 0,134 em 1K ou 2K (`IMAGE_SIZE`, padrão 2K), mais o raciocínio que ele faz antes de desenhar (`image_thinking_prices`). Um capítulo de ~3 min usa de 40 a 65 imagens, contando as refeitas pelo Revisor: ajuste `STORY_BUDGET_BRL` no `.env` para o teto por capítulo não pausar a produção.
 Para processos separados (produção): `uv run studio worker` e `uv run studio orchestrator`.

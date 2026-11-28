@@ -8,7 +8,7 @@ Ele é chamado a cada evento do stream e numa varredura periódica (rede de segu
 import logging
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from studio import costs, events
@@ -27,6 +27,14 @@ PAUSE_PER_LINE = 1.1   # medido: respiros, trocas de shot e shots sem fala (~1,0
 # prefixo da chave do job → actor Dramatiq (ver studio/tasks.py)
 ACTORS = {"agent": "agent_task", "review": "agent_task", "sound": "agent_task", "image": "image_task", "audio": "audio_task",
           "edit": "render_task", "render": "render_task"}
+
+# Tempo máximo de uma tentativa, por actor (ver studio/tasks.py). Os agentes de escrita no Argon, com
+# as devoluções do validador, passavam dos 10 min de antes.
+TIME_LIMIT_S = {"agent_task": 30 * 60, "image_task": 6 * 60, "audio_task": 4 * 60, "render_task": 20 * 60,
+                "series_task": 30 * 60}
+# Folga sobre o limite antes de considerar um job perdido: espera entre tentativas (até 2 min) + margem
+STALE_GRACE_S = 5 * 60
+STALE_MARK = "[sem resposta]"
 
 
 def missing_work(s: Session, story: Story) -> list[str]:
@@ -98,31 +106,60 @@ def estimated_video_s(speech: float, n_lines: int) -> float:
     return speech + PAUSE_PER_LINE * n_lines     # respiros entre falas e trocas de shot
 
 
-def duration_exceeded(s: Session, story: Story, published: list) -> bool:
-    """Se o áudio real passou muito do alvo, pede ao Roteirista um corte (até N vezes)."""
+def duration_window(briefing: dict) -> tuple[float | None, float]:
+    """Faixa aceita para o vídeo estimado pelas vozes gravadas (None = sem piso)."""
+    target = briefing["target_duration_s"]
+    if briefing.get("exact_duration"):
+        return target * settings.exact_min_ratio, target * settings.exact_max_ratio
+    return None, target * (1 + settings.duration_tolerance)
+
+
+def duration_off(s: Session, story: Story, published: list) -> bool:
+    """Se o áudio real passou muito do alvo (ou, na duração exata, ficou curto demais), pede ao
+    Roteirista uma nova versão (até N vezes)."""
     measured = speech_duration(s, story.id)
     if measured is None:
         return False
     current = repo.current_artifact(s, story.id, "script")
     if current and current.feedback.startswith(EDIT_PREFIX):
-        return False     # edição sua: o corte automático desfaria o que você escreveu
+        return False     # edição sua: a revisão automática desfaria o que você escreveu
     target = story.briefing["target_duration_s"]
     estimate = estimated_video_s(*measured)
-    if estimate <= target * (1 + settings.duration_tolerance):
+    low, high = duration_window(story.briefing)
+    short = low is not None and estimate < low
+    if not short and estimate <= high:
         return False
-    auto = s.scalar(select(func.count()).select_from(Artifact).where(
-        Artifact.story_id == story.id, Artifact.kind == "script", Artifact.feedback.like("[auto]%")))
+    auto = auto_streak(s, story.id)
     if auto >= settings.max_auto_revisions:
         return False     # desiste e deixa o humano decidir no checkpoint (o status mostra o aviso)
-    cut = round((1 - target / estimate) * 100)
-    story.pending_feedback = (
-        f"[auto] As falas gravadas somam {measured[0]:.0f}s e o vídeo ficaria com ~{estimate:.0f}s, mas o "
-        f"alvo é {target}s. Corte cerca de {cut}% do tempo de fala: menos falas e frases mais curtas. "
-        "Falas cantadas, sussurradas ou muito dramáticas são lentas (~0,8 palavra/s): use poucas.")
+    said = f"[auto] As falas gravadas somam {measured[0]:.0f}s e o vídeo ficaria com ~{estimate:.0f}s, mas o alvo"
+    if short:
+        missing = (low + target) / 2 - estimate     # mira ~94% do alvo: a edição completa o resto
+        story.pending_feedback = (
+            f"{said} é exatamente {target}s. Desenvolva cerca de {missing:.0f}s de fala (~{round(missing * 2)} "
+            "palavras): falas novas ou uma cena a mais no caso do capítulo. Mantenha o que já está no roteiro.")
+        event = "script.duration.short"
+    else:
+        cut = round((1 - target / estimate) * 100)
+        story.pending_feedback = (
+            f"{said} é {target}s. Corte cerca de {cut}% do tempo de fala: menos falas e frases mais curtas. "
+            "Falas cantadas, sussurradas ou muito dramáticas são lentas (~0,8 palavra/s): use poucas.")
+        event = "script.duration.exceeded"
     _invalidate_script(s, story.id)
-    published.append(("script.duration.exceeded",
-                      {"estimate_s": round(estimate), "target_s": target, "auto_revision": auto + 1}))
+    published.append((event, {"estimate_s": round(estimate), "target_s": target, "auto_revision": auto + 1}))
     return True
+
+
+def auto_streak(s: Session, story_id) -> int:
+    """Revisões automáticas seguidas do roteiro (as mais novas). Um pedido seu zera a conta."""
+    feedbacks = s.scalars(select(Artifact.feedback).where(Artifact.story_id == story_id, Artifact.kind == "script")
+                          .order_by(Artifact.version.desc())).all()
+    n = 0
+    for fb in feedbacks:
+        if not fb.startswith("[auto]"):
+            break
+        n += 1
+    return n
 
 
 def _invalidate_script(s: Session, story_id) -> None:
@@ -162,9 +199,9 @@ def advance(story_id: uuid.UUID) -> list[tuple[str, str]]:
             if todo and over_budget(s, story, published):
                 break
             if not todo:
-                if story.stage == "script" and duration_exceeded(s, story, published):
+                if story.stage == "script" and duration_off(s, story, published):
                     continue     # pediu nova versão do roteiro; o próximo loop enfileira o agente
-                if story.stage in CHECKPOINTS:
+                if story.stage in CHECKPOINTS and not _already_approved(s, story):
                     story.status = "awaiting_approval"
                     published.append(("story.awaiting_approval", {"stage": story.stage}))
                     break
@@ -201,8 +238,60 @@ def advance(story_id: uuid.UUID) -> list[tuple[str, str]]:
     return to_enqueue
 
 
+def _already_approved(s: Session, story: Story) -> bool:
+    """Roteiro reaberto: a arte aprovada continua valendo, sem pedir aprovação de novo."""
+    if story.stage != "art":
+        return False
+    art = repo.current_artifact(s, story.id, "style_bible")
+    return art is not None and art.approved_at is not None
+
+
+def reap_stale_jobs() -> list[tuple[uuid.UUID, str, str]]:
+    """Jobs "running" que nenhum worker está executando e cuja última tentativa começou há mais que o
+    limite do actor + folga: a mensagem se perdeu (worker morto no meio, tentativa que estourou o
+    tempo...) e a história ficaria esperando para sempre.
+
+    Na primeira vez, o job é abandonado e o orquestrador cria outro (nova tentativa automática). Se a
+    mesma chave travar de novo, o job vira falha: a história para com o motivo e espera Tentar de novo.
+    Retorna (história, chave, "retry" | "failed") de cada job tratado.
+    """
+    from datetime import UTC, datetime
+
+    from studio import worker_status
+    try:
+        busy = {arg for w in worker_status.read_all() for t in w.get("current", []) for arg in t.get("args", [])}
+    except Exception:
+        log.warning("não consegui ler o estado dos workers; varredura de jobs travados adiada", exc_info=True)
+        return []
+    now, reaped = datetime.now(UTC), []
+    with session() as s:
+        jobs = s.scalars(select(Job).where(Job.status == "running").with_for_update(skip_locked=True)).all()
+        for job in jobs:
+            started = job.started_at or job.created_at
+            limit = TIME_LIMIT_S.get(job.actor, 30 * 60) + STALE_GRACE_S
+            if str(job.id) in busy or (now - started).total_seconds() < limit:
+                continue
+            again = s.scalar(select(Job.id).where(Job.story_id == job.story_id, Job.key == job.key,
+                                                  Job.status == "abandoned", Job.error.startswith(STALE_MARK)))
+            minutes = int((now - started).total_seconds() // 60)
+            reason = (f"{STALE_MARK} a tentativa {job.attempts} começou há {minutes} min e nenhum worker está "
+                      f"com ela" + (f" (último erro: {job.error})" if job.error else ""))
+            job.error, job.finished_at = reason[:4000], now
+            job.status = "failed" if again else "abandoned"
+            reaped.append((job.story_id, job.key, "failed" if again else "retry"))
+    for story_id, key, outcome in reaped:
+        log.warning("job travado %s da história %s: %s", key, story_id, outcome)
+        events.publish("job.stale", story_id, entity_id=key, outcome=outcome)
+    return reaped
+
+
 def sweep() -> None:
-    """Varredura periódica: avança toda história em andamento (cobre eventos perdidos)."""
+    """Varredura periódica: libera jobs travados e avança toda história em andamento (cobre eventos
+    perdidos)."""
+    try:
+        reap_stale_jobs()
+    except Exception:
+        log.exception("falha ao procurar jobs travados")
     with session() as s:
         ids = s.scalars(select(Story.id).where(Story.status == "running")).all()
     for sid in ids:
@@ -296,6 +385,39 @@ def redo(story_id, owner: str, instruction: str | None = None) -> None:
         repo.invalidate_asset(s, story_id, "video")
         story.stage, story.status, story.status_reason = "production", "running", ""
     events.publish("story.redo.requested", story_id, entity_id=owner, instruction=instruction or "")
+
+
+REOPENABLE = ("art", "storyboard", "production", "editing", "rendering", "done")
+
+
+def reopen_script(story_id, feedback: str, duration_s: int | None = None, exact: bool | None = None) -> None:
+    """Volta um capítulo pronto (ou depois do roteiro) para o roteiro, com o seu pedido: o Roteirista
+    faz uma versão nova a partir da atual. Ficam o conceito, a arte e as fichas dos personagens; o resto
+    (vozes, storyboard, imagens, som, edição e vídeo) é refeito. Opcionalmente muda a duração.
+    O custo anterior continua contando no orçamento."""
+    feedback = feedback.strip()
+    if len(feedback) < 3:
+        raise ValueError("Diga o que mudar no roteiro.")
+    with session() as s:
+        story = repo.lock_story(s, story_id)
+        if story.stage not in REOPENABLE:
+            raise ValueError("Só dá para reabrir o roteiro depois que ele foi aprovado. "
+                             "Antes disso, use Pedir ajuste.")
+        if story.status == "running":
+            raise ValueError("Espere a etapa atual terminar (ou a história parar) para reabrir o roteiro.")
+        if duration_s is not None or exact is not None:
+            from studio.pipeline.development import set_briefing_duration
+            set_briefing_duration(story, duration_s or story.briefing["target_duration_s"],
+                                  story.briefing.get("exact_duration", False) if exact is None else exact)
+        _invalidate_script(s, story_id)
+        for kind in ("script", "storyboard", "sound_fetch", "sound_design", "timeline"):
+            repo.invalidate_artifact(s, story_id, kind)
+        for owner in [o for o in repo.current_assets(s, story_id) if o.startswith("shot:") or o == "video"]:
+            repo.invalidate_asset(s, story_id, owner)
+        story.stage, story.status, story.status_reason = "script", "running", ""
+        story.pending_feedback = feedback
+        target = story.briefing["target_duration_s"]
+    events.publish("story.script.reopened", story_id, entity_id="script", feedback=feedback, target_s=target)
 
 
 EDIT_PREFIX = "[edição]"

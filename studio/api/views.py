@@ -130,14 +130,15 @@ def stages(story: Story) -> list[S.StageInfo]:
 def _duration(s: Session, story: Story) -> S.Duration:
     target = story.briefing["target_duration_s"]
     script = repo.load(s, story.id, "script")
-    out = S.Duration(target_s=target,
+    out = S.Duration(target_s=target, exact=bool(story.briefing.get("exact_duration")),
                      script_estimate_s=round(script.estimated_duration_s(), 1) if script else None)
     if measured := orchestrator.speech_duration(s, story.id):
         estimate = orchestrator.estimated_video_s(*measured)
+        low, high = orchestrator.duration_window(story.briefing)
         out.speech_s, out.estimated_s = round(measured[0], 1), round(estimate, 1)
-        out.over = estimate > target * (1 + settings.duration_tolerance)
-    out.auto_revisions = s.scalar(select(func.count()).select_from(Artifact).where(
-        Artifact.story_id == story.id, Artifact.kind == "script", Artifact.feedback.like("[auto]%")))
+        out.over = estimate > high
+        out.short = low is not None and estimate < low
+    out.auto_revisions = orchestrator.auto_streak(s, story.id)
     return out
 
 
@@ -278,7 +279,8 @@ def series_detail(s: Session, se: Series) -> S.SeriesDetail:
     bible = SeriesBible.model_validate(se.bible) if se.bible else None
     stories = {st.chapter: st for st in s.scalars(select(Story).where(Story.series_id == se.id))}
     cache = {se.id: se}
-    chapters = [S.ChapterOut(number=c.number, title=c.title, summary=c.summary,
+    chapters = [S.ChapterOut(number=c.number, title=c.title, summary=c.summary, topic=c.topic,
+                             protagonist_right=c.protagonist_right,
                              story=story_summary(s, stories[c.number], cache) if c.number in stories else None)
                 for c in (bible.chapters if bible else [])]
     interview = s.scalars(select(Interview.id).where(Interview.series_id == se.id)
@@ -292,7 +294,8 @@ def series_detail(s: Session, se: Series) -> S.SeriesDetail:
         proposal=_proposal(se), replan_chapter=_replan_offer(s, se),
         cost_estimate=chapter_cost_estimate(s, se, stories),
         interview_short_id=short(interview) if interview else None, locked_chapters=sorted(stories),
-        setup_uses=uses, chapters=chapters, canon=se.canon or {})
+        setup_uses=uses, chapters=chapters, canon=se.canon or {},
+        episode_mode=se.briefing.get("episode_mode", "caso"))
 
 
 def _proposal(se: Series) -> S.ProposalOut | None:

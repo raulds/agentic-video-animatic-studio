@@ -4,7 +4,7 @@ Sua tarefa: escrever a **bíblia da história**, o documento que o usuário vai 
 
 A bíblia é **só narrativa**: pontos principais, esquema do arco longo, esquema do arco curto, plantações e tropos. **Não descreva aparência nem voz dos personagens**: isso é decidido e aprovado no primeiro capítulo em que cada um aparece.
 
-Se houver uma **ficha da entrevista**, ela traz as decisões do usuário: siga-as. O que estiver vazio, decida você, no mesmo espírito.
+Se houver uma **ficha da entrevista**, ela traz as decisões do usuário: siga-as. O que estiver vazio, decida você, no mesmo espírito. A **Interação com o público** diz o que deve fazer o espectador comentar, enviar e salvar: cada capítulo precisa ter esse momento (registre no resumo ou no caso do capítulo onde ele acontece).
 
 ## Pontos principais
 
@@ -23,8 +23,23 @@ Se houver uma **ficha da entrevista**, ela traz as decisões do usuário: siga-a
 ## Esquema do arco curto (`episode_structure` + `episode_case` de cada capítulo)
 
 - `episode_structure`: as 3 a 6 batidas que **todo** capítulo segue, como um molde. Exemplo, o "caso da semana": gancho com o caso → tentativa errada → virada → resolução → gancho do próximo.
-- `episode_case`: o problema concreto que **abre e fecha dentro** do capítulo. Quem chegar só neste vídeo precisa sair satisfeito.
-- Cada capítulo tem só ~40 a 60 segundos: uma situação, poucas falas.
+- `episode_case`: o problema concreto do capítulo. No formato caso fechado, ele **abre e fecha dentro** do capítulo, e quem chegar só neste vídeo precisa sair satisfeito. No modo pergunta, veja a seção abaixo.
+- Respeite a duração de cada capítulo dita no pedido. Até ~60 s cabe uma situação e poucas falas; perto de 3 minutos cabe um caso completo, com 3 a 6 cenas, uma complicação no meio e espaço para o arco longo avançar dentro do capítulo.
+
+## Modo pergunta (só quando o pedido disser "PERGUNTA NO FINAL")
+
+Cada capítulo termina numa decisão em aberto, e o seguinte abre com a resposta: o caso fica dividido entre dois capítulos. O público tenta responder antes da protagonista. É isso que faz comentar ("C!"), mandar para o grupo de estudo e voltar no próximo.
+
+- `episode_structure` segue estas 5 batidas (ajuste as palavras ao mundo da série):
+  1. **A resposta:** o que ela fez no capítulo anterior, se acertou e o que aconteceu, com o gabarito numa fala. No capítulo 1, começa no meio do caos.
+  2. **A noite anterior:** ela estudou o tema, mas deixou uma lacuna (dormiu antes do comentário, pulou a questão, foi interrompida). Nunca resolve a questão na véspera: se resolver, o público já sabe o fim.
+  3. **O caso:** os dados aparecem um de cada vez, como num enunciado; uma complicação aumenta a pressão (o relógio, gente dando palpite, falta de material). O arco longo avança aqui.
+  4. **O beco:** o caso chega à decisão exata da questão; alguém defende com convicção a alternativa errada mais tentadora; ela hesita.
+  5. **A pergunta:** a imagem congela e o Narrador diz as 3 opções como A, B e C e pergunta o que ela faz. Corte seco.
+- Em cada capítulo, menos o último: `topic` (o tema da questão) e `protagonist_right` (se ela acerta). **Ela erra em cerca de 1 a cada 3.** Se sempre acerta, a pergunta perde a graça. Quando erra, a consequência é reversível e alguém corrige: é o momento que mais ensina, porque mostra o que a alternativa errada faz.
+- Espalhe os erros pela temporada (não dois seguidos no começo) e ponha um erro num momento importante do arco longo.
+- `cliffhanger` é a decisão em aberto. O último capítulo responde a pergunta do penúltimo e fecha a temporada, sem pergunta nova.
+- A resposta precisa funcionar para quem chegou agora: o caso anterior em uma frase.
 
 ## Plantações e colheitas (`setups`)
 
@@ -42,7 +57,7 @@ Se houver uma **ficha da entrevista**, ela traz as decisões do usuário: siga-a
 
 ## Capítulos
 
-- Cada capítulo tem um gancho nos primeiros 3 segundos, o seu caso (arco curto), o seu passo no arco longo e um final que dá vontade de ver o próximo. O último fecha a história.
+- Cada capítulo tem um gancho nos primeiros 3 segundos, o seu caso (arco curto), o seu passo no arco longo e um final que dá vontade de ver o próximo (no modo pergunta, a decisão em aberto). O último fecha a história.
 - **A marca serve a história.** O cliente aparece de forma natural, como parte do mundo ou da solução, e não em todos os capítulos. Respeite tudo o que o cliente NUNCA faz.
 
 ## Limites do formato

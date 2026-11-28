@@ -14,6 +14,10 @@ from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
 
 SetupAction = Literal["planta", "reforça", "colhe"]
+# caso: o caso abre e fecha dentro do capítulo. pergunta: o capítulo termina numa decisão em aberto
+# (A, B ou C) e o seguinte abre com a resposta; o caso fica dividido em dois capítulos.
+EpisodeMode = Literal["caso", "pergunta"]
+EPISODE_MODES = {"caso": "caso fechado em cada capítulo", "pergunta": "pergunta no final (A, B ou C)"}
 
 
 def _sentence(text: str) -> str:
@@ -60,7 +64,12 @@ class ChapterOutline(BaseModel):
     title: str
     summary: str = Field(description="O que acontece no capítulo, em 2 ou 3 frases")
     episode_case: str = Field(
-        "", description="Arco curto: o problema ou caso que abre e fecha DENTRO deste capítulo")
+        "", description="Arco curto: o problema ou caso do capítulo. No modo caso, abre e fecha DENTRO dele; "
+        "no modo pergunta, abre aqui e termina na decisão em aberto")
+    topic: str = Field("", description="Modo pergunta: o tema da questão do capítulo, ex.: 'anafilaxia'")
+    protagonist_right: bool | None = Field(
+        None, description="Modo pergunta: se a protagonista acerta a decisão do final (revelado no começo do "
+        "capítulo seguinte). Ela erra em cerca de 1 a cada 3. Vazio no último capítulo")
     season_progress: str = Field(
         "", description="Arco longo: o que avança, muda ou é revelado na história maior neste capítulo")
     hook: str = Field(description="O que prende a atenção nos primeiros 3 segundos")
@@ -73,6 +82,7 @@ class SeriesBible(BaseModel):
     """A bíblia da série: o que é fixo em todos os capítulos."""
 
     title: str
+    episode_mode: EpisodeMode = Field("caso", description="Formato dos capítulos (o estúdio define; mantenha)")
     logline: str = Field(description="A série em uma frase")
     premise: str = Field(description="A situação, o conflito central e o que está em jogo")
     tone: str = Field(description="Tom e referências")
@@ -116,6 +126,9 @@ class SeriesBible(BaseModel):
         outline = "\n".join(
             f"{c.number}. {c.title}: {c.summary}"
             + (f" | Caso: {c.episode_case}" if c.episode_case else "")
+            + (f" | Tema: {c.topic}" if c.topic else "")
+            + ("" if c.protagonist_right is None else
+               f" | No final ela {'acerta' if c.protagonist_right else 'erra'}")
             + (f" | Arco longo: {c.season_progress}" if c.season_progress else "")
             for c in self.chapters)
         structure = "\n".join(f"{i}. {b}" for i, b in enumerate(self.episode_structure, 1))
@@ -126,6 +139,7 @@ class SeriesBible(BaseModel):
         tropes = "\n".join(f"- {t.name} ({t.treatment}): {t.how}" for t in self.tropes)
         parts = [
             f"## Bíblia da série: {self.title}",
+            f"Formato dos capítulos: {EPISODE_MODES[self.episode_mode]}",
             f"Logline: {self.logline}",
             f"Premissa: {self.premise}",
             f"Tom: {self.tone}",
@@ -146,10 +160,20 @@ class SeriesBible(BaseModel):
     def _chapter_prompt(self, number: int) -> str:
         c = self.chapter(number)
         todo = self.setups_for(number)
+        last = c.number == len(self.chapters)
+        question = self.episode_mode == "pergunta"
         lines = [
             f"## ESTE É O CAPÍTULO {c.number} DE {len(self.chapters)}: {c.title}",
             f"Resumo: {c.summary}",
-            f"Arco curto (o caso que abre e fecha neste capítulo): {c.episode_case}" if c.episode_case else "",
+            (f"Arco curto (o caso que abre e fecha neste capítulo): {c.episode_case}" if not question else
+             f"Arco curto (o caso abre aqui e termina na decisão em aberto): {c.episode_case}")
+            if c.episode_case else "",
+            f"Tema da questão: {c.topic}" if question and c.topic else "",
+            ("MODO PERGUNTA: " + ("abra com a resposta da pergunta do capítulo anterior; " if c.number > 1 else "")
+             + ("este é o ÚLTIMO capítulo: responda e feche a temporada, sem pergunta nova." if last else
+                "termine na decisão em aberto (o Narrador pergunta A, B ou C). No próximo capítulo, ela "
+                + ("ACERTA" if c.protagonist_right else "ERRA" if c.protagonist_right is False else "acerta ou erra")
+                + " (registre em final_question.protagonist_choice).")) if question else "",
             f"Arco longo (o que avança neste capítulo): {c.season_progress}" if c.season_progress else "",
             f"Gancho de abertura: {c.hook}",
             f"Final: {c.cliffhanger}",
@@ -172,7 +196,8 @@ class SeriesBible(BaseModel):
     def to_markdown(self, setup_status: dict[str, dict[str, list[int]]] | None = None) -> str:
         """A bíblia para leitura humana. `setup_status`: {id: {"planta": [cap, ...], ...}}, o que os
         roteiros aprovados já fizeram (marcado com ✓)."""
-        out = [f"# {self.title}", "", f"*{self.logline}*", "", "## Pontos principais", "",
+        out = [f"# {self.title}", "", f"*{self.logline}*", "",
+               f"Formato dos capítulos: **{EPISODE_MODES[self.episode_mode]}**", "", "## Pontos principais", "",
                f"**Premissa:** {self.premise}", "", f"**Tom:** {self.tone}", "", f"**Mundo:** {self.world}", ""]
         for c in self.characters:
             out.append(f"- **{c.name}** ({c.role}): {_sentence(c.personality)} Quer {_sentence(c.want)}"
@@ -193,6 +218,10 @@ class SeriesBible(BaseModel):
                     c.summary, ""]
             if c.episode_case:
                 out.append(f"- Caso: {c.episode_case}")
+            if c.topic:
+                out.append(f"- Tema da questão: {c.topic}")
+            if c.protagonist_right is not None:
+                out.append(f"- Na pergunta do final, ela {'acerta' if c.protagonist_right else 'erra'}")
             out += [f"- Gancho: {c.hook}", f"- Final: {c.cliffhanger}"]
             if c.brand_moment:
                 out.append(f"- Marca: {c.brand_moment}")

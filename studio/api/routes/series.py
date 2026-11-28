@@ -32,7 +32,8 @@ def create_series(body: S.CreateSeries):
     """Série rápida (sem entrevista): a bíblia é escrita a partir da ideia, em segundo plano."""
     client_id = development.upsert_client(body.client)
     series_id = development.create_series(client_id, body.idea, body.chapters, body.duration, body.format,
-                                          body.platform, body.notes, body.images, body.budget_brl, body.review)
+                                          body.platform, body.notes, body.images, body.budget_brl, body.review,
+                                          body.exact_duration, body.episode_mode or "caso")
     development.request_bible(series_id)
     return S.Finished(series_id=series_id, short_id=views.short(series_id))
 
@@ -164,6 +165,15 @@ def discard_proposal(ref: str):
     return _detail(series_id)
 
 
+@router.put("/{ref}/duration", response_model=S.SeriesDurationOut)
+def set_duration(ref: str, body: S.SeriesDuration):
+    """Duração dos capítulos (vale para os próximos; com `apply_to_chapters`, também para os já criados)."""
+    series_id = _series_id(ref)
+    reopen = development.set_series_duration(series_id, body.duration_s, body.exact, body.apply_to_chapters,
+                                             body.episode_mode)
+    return S.SeriesDurationOut(series=_detail(series_id), reopen_chapters=reopen)
+
+
 @router.post("/{ref}/archive", response_model=S.SeriesDetail)
 def archive(ref: str, body: S.Archive):
     """Arquiva a série e os capítulos dela (somem do Painel; nada é apagado) ou volta."""
@@ -176,5 +186,5 @@ def archive(ref: str, body: S.Archive):
 
 @router.post("/{ref}/chapters", response_model=S.Started, status_code=201)
 def start_chapter(ref: str, body: S.StartChapter):
-    story_id = development.start_chapter(_series_id(ref), body.number, body.force)
+    story_id = development.start_chapter(_series_id(ref), body.number, body.force, body.question)
     return S.Started(story_id=story_id, short_id=views.short(story_id))

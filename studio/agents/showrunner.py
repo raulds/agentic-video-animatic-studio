@@ -3,7 +3,7 @@
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 from studio.agents.deps import StudioDeps
-from studio.llm import creative_model, load_prompt
+from studio.llm import load_prompt, writer_model
 from studio.schemas import StoryConcept
 
 showrunner = Agent(
@@ -38,4 +38,4 @@ def validate(ctx: RunContext[StudioDeps], concept: StoryConcept) -> StoryConcept
 
 
 async def run(deps: StudioDeps):
-    return await showrunner.run("Crie o conceito da história.", deps=deps, model=creative_model(deps))
+    return await showrunner.run("Crie o conceito da história.", deps=deps, model=writer_model(deps))

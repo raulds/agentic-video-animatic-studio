@@ -6,9 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from studio.schemas import ClientProfile
+from studio.schemas import ClientProfile, TargetQuestion
 from studio.schemas.interview import StorySheet
-from studio.schemas.series import SeriesBible
+from studio.schemas.series import EpisodeMode, SeriesBible
 
 T = TypeVar("T")
 
@@ -76,7 +76,9 @@ class Duration(BaseModel):
     script_estimate_s: float | None = Field(None, description="Estimativa pelo texto do roteiro")
     speech_s: float | None = Field(None, description="Soma das falas gravadas (None se falta alguma)")
     estimated_s: float | None = Field(None, description="Vídeo estimado pelas falas gravadas")
+    exact: bool = Field(False, description="Duração exata: a edição fecha o vídeo no alvo, ao quadro")
     over: bool = Field(False, description="Passou do alvo além da tolerância")
+    short: bool = Field(False, description="Duração exata: curto demais para fechar só com pausas")
     auto_revisions: int = 0
 
 
@@ -194,6 +196,8 @@ class ChapterOut(BaseModel):
     number: int
     title: str
     summary: str
+    topic: str = Field("", description="Modo pergunta: o tema da questão do capítulo")
+    protagonist_right: bool | None = Field(None, description="Modo pergunta: ela acerta a decisão do final?")
     story: StorySummary | None
 
 
@@ -251,6 +255,8 @@ class SeriesDetail(SeriesSummary):
     setup_uses: list[SetupUseOut] = Field(description="O que os roteiros aprovados fizeram com cada plantação")
     chapters: list[ChapterOut]
     canon: dict
+    episode_mode: EpisodeMode = Field(description="caso = cada capítulo fecha seu caso; pergunta = termina "
+                                      "numa decisão A/B/C que o próximo responde")
 
 
 class BibleVersionOut(BaseModel):
@@ -385,6 +391,7 @@ class CreateStory(BaseModel):
     images: Literal["gemini", "placeholder"] = "gemini"
     review: bool = True
     budget_brl: float = Field(8.0, gt=0)
+    exact_duration: bool = Field(False, description="O vídeo fecha exatamente na duração (ao quadro)")
     client: str = "revisio"
 
 
@@ -400,6 +407,25 @@ class Redo(BaseModel):
 class EditLine(BaseModel):
     text: str | None = Field(None, description="O texto novo da fala (vazio = mantém)")
     emotion: str | None = Field(None, description="Como deve soar (vazio = mantém)")
+
+
+class SeriesDuration(BaseModel):
+    duration_s: int = Field(ge=10, le=600)
+    exact: bool = True
+    apply_to_chapters: bool = Field(False, description="Muda também os capítulos já criados")
+    episode_mode: EpisodeMode | None = Field(None, description="Formato dos capítulos (vazio = mantém). Mudar "
+                                             "pede ao Roteirista da Série uma bíblia nova nesse formato")
+
+
+class SeriesDurationOut(BaseModel):
+    series: SeriesDetail
+    reopen_chapters: list[int] = Field(description="Capítulos que já têm roteiro: só mudam reabrindo o roteiro")
+
+
+class Reopen(BaseModel):
+    feedback: str = Field(min_length=3, description="O que mudar no roteiro")
+    duration_s: int | None = Field(None, ge=10, le=600, description="Nova duração (vazio = mantém)")
+    exact: bool | None = Field(None, description="Duração exata (vazio = mantém)")
 
 
 class Retry(BaseModel):
@@ -428,6 +454,8 @@ class ApproveBible(BaseModel):
 class StartChapter(BaseModel):
     number: int = Field(ge=1)
     force: bool = Field(False, description="Começa mesmo sem a arte do capítulo anterior aprovada")
+    question: TargetQuestion | None = Field(None, description="Questão-alvo do capítulo (enunciado, gabarito "
+                                            "e comentário): vira o caso e, no modo pergunta, a decisão do final")
 
 
 class CreateInterview(BaseModel):
@@ -441,6 +469,9 @@ class CreateInterview(BaseModel):
     images: Literal["gemini", "placeholder"] = "gemini"
     review: bool = True
     budget_brl: float = Field(8.0, gt=0)
+    exact_duration: bool = Field(False, description="O vídeo fecha exatamente na duração (ao quadro)")
+    episode_mode: EpisodeMode | None = Field(None, description="Formato dos capítulos (vazio = caso; na entrevista, "
+                                             "vazio = o Estrategista pergunta)")
     client: str = "revisio"
 
 
@@ -463,6 +494,9 @@ class CreateSeries(BaseModel):
     images: Literal["gemini", "placeholder"] = "gemini"
     review: bool = True
     budget_brl: float = Field(8.0, gt=0)
+    exact_duration: bool = Field(False, description="O vídeo fecha exatamente na duração (ao quadro)")
+    episode_mode: EpisodeMode | None = Field(None, description="Formato dos capítulos (vazio = caso; na entrevista, "
+                                             "vazio = o Estrategista pergunta)")
     client: str = "revisio"
 
 
@@ -531,6 +565,24 @@ class WorkerProcess(BaseModel):
     processed: int | None
     failed: int | None
     current: list[WorkerTask]
+    supervisor: str | None = Field(None, description="Supervisor que reinicia este worker (studio up / studio worker)")
+    restartable: bool = Field(False, description="Dá para reiniciar pela página (o supervisor está vivo)")
+
+
+class SupervisorOut(BaseModel):
+    id: str
+    host: str
+    pid: int
+    worker_pid: int | None
+    started_at: datetime
+    worker_started_at: datetime | None
+    restarts: int = Field(description="Quantas vezes o worker foi reiniciado desde que o supervisor subiu")
+    last_restart_at: datetime | None
+    last_restart_reason: str | None
+
+
+class RestartOut(BaseModel):
+    message: str
 
 
 class QueueOut(BaseModel):
@@ -578,6 +630,7 @@ class SeriesWork(BaseModel):
 class WorkersOverview(BaseModel):
     orchestrator: ServiceStatus
     processes: list[WorkerProcess]
+    supervisors: list[SupervisorOut] = []
     queues: list[QueueOut]
     running: list[JobOut]
     queued: list[JobOut]

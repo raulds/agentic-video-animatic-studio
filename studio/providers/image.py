@@ -1,4 +1,4 @@
-"""Imagem: Nano Banana (Gemini) com imagens de referência, ou placeholder de storyboard."""
+"""Imagem: Nano Banana Pro / Nano Banana (Gemini) com imagens de referência, ou placeholder de storyboard."""
 
 import subprocess
 import textwrap
@@ -32,8 +32,26 @@ def _client() -> genai.Client:
 class Generated:
     """Imagem gerada + tokens usados (para o custo)."""
 
-    def __init__(self, image: Image.Image, input_tokens: int, output_tokens: int):
+    def __init__(self, image: Image.Image, input_tokens: int, output_tokens: int, thought_tokens: int = 0):
         self.image, self.input_tokens, self.output_tokens = image, input_tokens, output_tokens
+        self.thought_tokens = thought_tokens
+
+
+def image_config(model: str, aspect_ratio: str) -> types.ImageConfig:
+    """`image_size` só existe nos modelos 3.x de imagem (o Nano Banana 2.5 recusa o campo)."""
+    if model.startswith("gemini-2."):
+        return types.ImageConfig(aspect_ratio=aspect_ratio)
+    return types.ImageConfig(aspect_ratio=aspect_ratio, image_size=settings.image_size)
+
+
+def final_image(response) -> bytes | None:
+    """A imagem final da resposta. O Nano Banana Pro pode devolver rascunhos do raciocínio
+    (`part.thought`); esses ficam de fora, e vale a última imagem."""
+    found = None
+    for part in response.candidates[0].content.parts if response.candidates and response.candidates[0].content else []:
+        if part.inline_data and part.inline_data.data and not part.thought:
+            found = part.inline_data.data
+    return found
 
 
 def generate(prompt: str, references: list[Path], aspect_ratio: str) -> Generated:
@@ -45,7 +63,7 @@ def generate(prompt: str, references: list[Path], aspect_ratio: str) -> Generate
             contents=contents,
             config=types.GenerateContentConfig(
                 response_modalities=["IMAGE"],
-                image_config=types.ImageConfig(aspect_ratio=aspect_ratio),
+                image_config=image_config(settings.image_model, aspect_ratio),
             ),
         )
     except errors.ClientError as e:
@@ -56,12 +74,12 @@ def generate(prompt: str, references: list[Path], aspect_ratio: str) -> Generate
             ) from e
         raise
     usage = response.usage_metadata
-    for part in response.candidates[0].content.parts:
-        if part.inline_data and part.inline_data.data:
-            return Generated(Image.open(BytesIO(part.inline_data.data)).convert("RGB"),
-                             (usage and usage.prompt_token_count) or 0,
-                             (usage and usage.candidates_token_count) or 1290)
-    raise RuntimeError(f"Nenhuma imagem na resposta: {response.text!r}")
+    if (data := final_image(response)) is None:
+        raise RuntimeError(f"Nenhuma imagem na resposta: {response.text!r}")
+    return Generated(Image.open(BytesIO(data)).convert("RGB"),
+                     (usage and usage.prompt_token_count) or 0,
+                     (usage and usage.candidates_token_count) or 1290,
+                     (usage and usage.thoughts_token_count) or 0)
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont:

@@ -10,9 +10,9 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
-from studio import events, worker_status
+from studio import events, supervisor, worker_status
 from studio.api import schemas as S
-from studio.api.views import short
+from studio.api.views import NotFound, short
 from studio.db import session
 from studio.db.models import Job, Series, Story
 
@@ -87,13 +87,15 @@ def _task(t: dict, jobs: dict[str, Job], titles: dict, series: dict[str, Series]
                         series_short_id=series_id)
 
 
-def _processes(r, states: list[dict], jobs: dict, titles: dict, series: dict) -> list[S.WorkerProcess]:
+def _processes(r, states: list[dict], jobs: dict, titles: dict, series: dict,
+               supervisors: set[str]) -> list[S.WorkerProcess]:
     now = time.time()
     out = [S.WorkerProcess(
         id=w["id"], host=w["host"], pid=w["pid"], threads=w["threads"], queues=w["queues"],
         started_at=_ts(w["started_at"]), seen_at=_ts(w["seen_at"]), alive=now - w["seen_at"] < STATUS_ALIVE_S,
         detailed=True, processed=w["processed"], failed=w["failed"],
-        current=[_task(t, jobs, titles, series) for t in w["current"]]) for w in states]
+        current=[_task(t, jobs, titles, series) for t in w["current"]],
+        supervisor=w.get("supervisor"), restartable=w.get("supervisor") in supervisors) for w in states]
     if not out:      # workers de antes desta página: só o sinal de vida do Dramatiq
         for worker, ms in r.zrangebyscore(HEARTBEATS, (now - ALIVE_S) * 1000, "+inf", withscores=True):
             out.append(S.WorkerProcess(id=worker[:8], host="", pid=None, threads=None, queues=[], started_at=None,
@@ -135,11 +137,56 @@ def _last_hour(s, now: datetime) -> list[S.KindStats]:
     return [S.KindStats(kind=k, label=KINDS.get(k, k), **v) for k, v in sorted(stats.items())]
 
 
+def _supervisor_out(sup: dict) -> S.SupervisorOut:
+    last = sup.get("last_restart") or {}
+    return S.SupervisorOut(id=sup["id"], host=sup["host"], pid=sup["pid"], worker_pid=sup.get("worker_pid"),
+                           started_at=_ts(sup["started_at"]),
+                           worker_started_at=_ts(sup["worker_started_at"]) if sup.get("worker_started_at") else None,
+                           restarts=sup.get("restarts", 0),
+                           last_restart_at=_ts(last["at"]) if last.get("at") else None,
+                           last_restart_reason=last.get("reason"))
+
+
+NO_SUPERVISOR = ("Nenhum worker sob o supervisor: ele sobe com `uv run studio up` (ou `studio worker`). "
+                 "Pare o worker atual (Ctrl+C; se travar, pkill -9 -f \"dramatiq studio.tasks\") e suba de novo.")
+
+
+@router.post("/restart", response_model=S.RestartOut, status_code=202)
+def restart_all():
+    """Reinicia todos os workers supervisionados. O que estava rodando volta para a fila e recomeça."""
+    sups = supervisor.read_all()
+    if not sups:
+        raise ValueError(NO_SUPERVISOR)
+    for sup in sups:
+        supervisor.request_restart(sup["id"], "pedido pela página Workers")
+    return S.RestartOut(message="Reiniciando os workers. O que estava rodando volta para a fila e recomeça.")
+
+
+@router.post("/{worker_id}/restart", response_model=S.RestartOut, status_code=202)
+def restart(worker_id: str):
+    """Reinicia um worker (mata o processo, inclusive um ffmpeg travado, e sobe outro). As tarefas que
+    ele estava fazendo voltam para a fila na hora e recomeçam do zero."""
+    state = next((w for w in worker_status.read_all() if w["id"] == worker_id), None)
+    if state is None:
+        raise NotFound("Este worker não está mais publicando o estado (já parou ou reiniciou).")
+    sid = state.get("supervisor")
+    if not sid:
+        raise ValueError(NO_SUPERVISOR)
+    try:
+        supervisor.request_restart(sid, "pedido pela página Workers")
+    except LookupError as e:
+        raise ValueError(f"{e} {NO_SUPERVISOR}") from e
+    n = len(state.get("current", []))
+    return S.RestartOut(message=f"Reiniciando o worker. {n} tarefa(s) voltam para a fila e recomeçam."
+                        if n else "Reiniciando o worker.")
+
+
 @router.get("", response_model=S.WorkersOverview)
 def overview():
     r = events._redis()
     now = datetime.now(UTC)
     states = worker_status.read_all()
+    sups = supervisor.read_all()
     executing = {t["args"][0] for w in states for t in w["current"] if t["args"]} if states else None
     with session() as s:
         active = list(s.scalars(select(Job).where(Job.status.in_(("queued", "running"))).order_by(Job.created_at)))
@@ -153,7 +200,8 @@ def overview():
         return S.WorkersOverview(
             orchestrator=(S.ServiceStatus(ok=True, detail="ouvindo os eventos") if events.alive("orchestrator")
                           else S.ServiceStatus(ok=False, detail="parado: rode uv run studio up --web")),
-            processes=_processes(r, states, jobs, titles, series),
+            processes=_processes(r, states, jobs, titles, series, {sup["id"] for sup in sups}),
+            supervisors=[_supervisor_out(sup) for sup in sups],
             queues=_queues(r),
             running=[_job_out(j, titles, executing) for j in active if j.status == "running"],
             queued=[_job_out(j, titles, executing) for j in active if j.status == "queued"],

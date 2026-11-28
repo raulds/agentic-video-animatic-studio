@@ -11,13 +11,19 @@ import subprocess
 from functools import cache
 from pathlib import Path
 
+from studio.config import settings
 from studio.schemas.story import NARRATOR
 from studio.schemas.storyboard import CameraMove
 from studio.schemas.timeline import Timeline
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
-    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    """Roda o ffmpeg com prazo: um ffmpeg travado é morto e vira erro (o job tenta de novo), em vez de
+    prender a thread do worker para sempre (o limite de tempo do Dramatiq não interrompe um subprocesso)."""
+    try:
+        result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=settings.ffmpeg_timeout_s)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"ffmpeg passou de {settings.ffmpeg_timeout_s}s e foi interrompido: {' '.join(cmd)[:300]}") from e
     if result.returncode != 0:
         raise RuntimeError(f"Falhou: {' '.join(cmd)}\n{result.stderr[-3000:]}")
 

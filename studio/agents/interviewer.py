@@ -1,4 +1,4 @@
-"""Agente Entrevistador: conversa com o usuário para preencher a ficha da história (StorySheet).
+"""Agente Estrategista (o antigo Entrevistador): conversa com o usuário para preencher a ficha da história (StorySheet).
 
 Roda uma vez por resposta do usuário, com o histórico da conversa (`message_history`). A ficha atual
 vai nas instruções a cada rodada, e o validador junta a ficha nova com a anterior: o que o agente
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
-from studio.llm import creative_model, load_prompt
+from studio.llm import load_prompt, writer_model
 from studio.schemas import ClientProfile
 from studio.schemas.interview import LABELS, InterviewTurn, StorySheet
 
@@ -74,4 +74,4 @@ def history_from_transcript(transcript: list[dict]) -> list[ModelMessage]:
 
 async def run(deps: InterviewDeps, user_message: str, history: list[ModelMessage] | None, event_stream_handler=None):
     return await interviewer.run(user_message, deps=deps, message_history=history or None,
-                                 model=creative_model(deps), event_stream_handler=event_stream_handler)
+                                 model=writer_model(deps), event_stream_handler=event_stream_handler)

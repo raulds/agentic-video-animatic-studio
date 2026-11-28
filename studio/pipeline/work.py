@@ -26,6 +26,7 @@ from studio.config import settings
 from studio.db import session
 from studio.db.models import AgentRun
 from studio.pipeline import canon, repo
+from studio.pipeline.fit import fit_timeline
 from studio.providers import image as image_provider
 from studio.providers import tts
 from studio.render.ffmpeg import fit_music, make_music, make_whoosh, probe_duration, render
@@ -79,7 +80,7 @@ def run_agent(story_id, name: str) -> dict:
                           feedback=feedback or None,
                           previous=json_dump(previous.data) if feedback else None,
                           fixed_voices=(ctx.canon or {}).get("voices") or None,
-                          previously=ctx.previously)
+                          previously=ctx.previously, previous_question=ctx.previous_question)
 
     # Série: o que um capítulo anterior já fixou é herdado sem chamar o agente
     if ctx.canon and not feedback:
@@ -177,7 +178,7 @@ def make_reference(story_id, name: str) -> dict:
 def _generate(prompt: str, refs: list, fmt: str):
     model = image_provider.settings.image_model
     gen = image_provider.generate(prompt, refs, fmt)
-    return gen.image, model, costs.tokens(model, gen.input_tokens, gen.output_tokens)
+    return gen.image, model, costs.image(model, gen.input_tokens, gen.output_tokens, gen.thought_tokens)
 
 
 def shot_prompt(shot, style: StyleBible, script: Script, fmt: str) -> str:
@@ -265,6 +266,12 @@ def review_shot(story_id, number: int) -> dict:
 
 # ------------------------------------------------------------------ vozes
 
+def max_line_seconds(text: str) -> float:
+    """Teto de duração de uma fala: 3x o tempo normal de leitura (~2,5 palavras/s) + 5 s de folga
+    para pausas e respiros, e nunca menos de 15 s. Passou disso, o TTS desandou."""
+    return max(15.0, len(text.split()) / 2.5 * 3 + 5)
+
+
 def make_line_audio(story_id, line_id: str) -> dict:
     owner = f"line:{line_id}"
     with session() as s:
@@ -285,6 +292,10 @@ def make_line_audio(story_id, line_id: str) -> dict:
     path = storage.absolute(rel)
     path.write_bytes(wav)
     duration = probe_duration(path)
+    if not settings.studio_fake_models and duration > max_line_seconds(line.subtitle):
+        path.unlink(missing_ok=True)
+        raise tts.TTSIncomplete(f"a fala {line_id} saiu com {duration:.0f} s, longa demais para o texto "
+                                "(o TTS desandou); tentando de novo")
     with session() as s:
         repo.save_asset(s, story_id, "audio", owner, version, rel,
                         {"voice": voice, "style": style, "duration_s": duration, "emotion": emotion,
@@ -308,19 +319,25 @@ def build_timeline(story_id) -> dict:
     audio = {lid: storage.absolute(assets[f"line:{lid}"].path) for lid in lines}
     durations = {lid: assets[f"line:{lid}"].meta["duration_s"] for lid in lines}
 
-    clips = []
+    clips, speech_ends = [], []
     for i, shot in enumerate(board.shots):
         clip = TimelineClip(shot_number=shot.number,
                             image_path=str(storage.absolute(assets[f"shot:{shot.number}"].path)),
                             duration_s=shot.min_duration_s, camera=shot.camera,
                             transition_in="cut" if i == 0 else shot.transition_in)
+        end = None
         if shot.line_ids:
             speech = sum(durations[lid] for lid in shot.line_ids) + GAP * (len(shot.line_ids) - 1)
-            clip.duration_s = max(shot.min_duration_s, max(Timeline.overlap(clip), LEAD_IN) + speech + TAIL)
+            end = max(Timeline.overlap(clip), LEAD_IN) + speech
+            clip.duration_s = max(shot.min_duration_s, end + TAIL)
         clip.duration_s = round(clip.duration_s * 30) / 30   # quadros inteiros: offsets exatos no xfade
         clips.append(clip)
+        speech_ends.append(end)
 
     tl = Timeline(width=width, height=height, clips=clips)
+    if ctx.briefing.exact_duration:     # o vídeo fecha no alvo: só os respiros mudam, as vozes não
+        result = fit_timeline(tl.clips, speech_ends, ctx.briefing.target_duration_s)
+        tl.fit_s, tl.fit_missing_s = result.change_s, result.missing_s
     work_dir = storage.story_dir(story_id) / "render"
     work_dir.mkdir(exist_ok=True)
     whoosh = make_whoosh(work_dir / "whoosh.wav")
@@ -364,7 +381,10 @@ def build_timeline(story_id) -> dict:
     with session() as s:
         art = repo.save_artifact(s, story_id, "timeline", tl)
         version = art.version
-    return {"artifact": "timeline", "version": version, "duration_s": round(tl.total_duration(), 1)}
+    out = {"artifact": "timeline", "version": version, "duration_s": round(tl.total_duration(), 3)}
+    if ctx.briefing.exact_duration:
+        out |= {"fit_s": tl.fit_s, "missing_s": tl.fit_missing_s}
+    return out
 
 
 def render_video(story_id) -> dict:

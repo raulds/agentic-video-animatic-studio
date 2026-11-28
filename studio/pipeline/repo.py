@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from studio.db.models import AgentRun, Artifact, Asset, Client, Series, Story
 from studio.schemas.series import SeriesBible
 from studio.schemas.sound import SoundDesign, SoundFetch
-from studio.schemas import (Briefing, Casting, ClientProfile, Script, StoryConcept, Storyboard,
-                            StyleBible, Timeline)
+from studio.schemas import (Briefing, Casting, ClientProfile, FinalQuestion, Script, StoryConcept,
+                            Storyboard, StyleBible, Timeline)
 
 ARTIFACT_TYPES: dict[str, type[BaseModel]] = {
     "concept": StoryConcept, "script": Script, "style_bible": StyleBible,
@@ -149,6 +149,7 @@ class StoryContext:
     chapter: int | None = None
     canon: dict | None = None
     previously: str = ""      # série: o que os capítulos anteriores aprovados contaram
+    previous_question: FinalQuestion | None = None   # modo pergunta: a pergunta do capítulo anterior
 
 
 def context(s: Session, story_id) -> StoryContext:
@@ -168,7 +169,17 @@ def context(s: Session, story_id) -> StoryContext:
         chapter=story.chapter,
         canon=(s.get(Series, story.series_id).canon or None) if story.series_id else None,
         previously=story_so_far(s, story),
+        previous_question=previous_question(s, story),
     )
+
+
+def previous_question(s: Session, story: Story) -> FinalQuestion | None:
+    """A pergunta com que o capítulo anterior terminou (do roteiro aprovado dele), para a abertura."""
+    if not story.series_id or not story.chapter or story.chapter < 2:
+        return None
+    scripts = approved_scripts(s, story.series_id, before=story.chapter)
+    previous = next((sc for ch, sc in scripts if ch == story.chapter - 1), None)
+    return previous.final_question if previous else None
 
 
 def _series_bible(s: Session, story: Story) -> SeriesBible | None:

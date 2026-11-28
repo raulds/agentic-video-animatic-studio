@@ -435,6 +435,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stories/{ref}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen
+         * @description Volta para o roteiro (depois de aprovado, até com o vídeo pronto), com o seu pedido e, se quiser,
+         *     uma duração nova. Ficam o conceito e a arte; vozes, imagens, som e vídeo são refeitos.
+         */
+        post: operations["reopen_api_stories__ref__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stories/{ref}/archive": {
         parameters: {
             query?: never;
@@ -777,6 +798,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/series/{ref}/duration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Duration
+         * @description Duração dos capítulos (vale para os próximos; com `apply_to_chapters`, também para os já criados).
+         */
+        put: operations["set_duration_api_series__ref__duration_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/series/{ref}/archive": {
         parameters: {
             query?: never;
@@ -990,6 +1031,47 @@ export interface paths {
          * @description Fecha a entrevista, cria (ou atualiza) a série e pede a bíblia ao Roteirista da Série.
          */
         post: operations["finish_api_interviews__ref__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart All
+         * @description Reinicia todos os workers supervisionados. O que estava rodando volta para a fila e recomeça.
+         */
+        post: operations["restart_all_api_workers_restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{worker_id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart
+         * @description Reinicia um worker (mata o processo, inclusive um ffmpeg travado, e sobe outro). As tarefas que
+         *     ele estava fazendo voltam para a fila na hora e recomeçam do zero.
+         */
+        post: operations["restart_api_workers__worker_id__restart_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1355,6 +1437,17 @@ export interface components {
             title: string;
             /** Summary */
             summary: string;
+            /**
+             * Topic
+             * @description Modo pergunta: o tema da questão do capítulo
+             * @default
+             */
+            topic: string;
+            /**
+             * Protagonist Right
+             * @description Modo pergunta: ela acerta a decisão do final?
+             */
+            protagonist_right?: boolean | null;
             story: components["schemas"]["StorySummary"] | null;
         };
         /** ChapterOutline */
@@ -1370,10 +1463,21 @@ export interface components {
             summary: string;
             /**
              * Episode Case
-             * @description Arco curto: o problema ou caso que abre e fecha DENTRO deste capítulo
+             * @description Arco curto: o problema ou caso do capítulo. No modo caso, abre e fecha DENTRO dele; no modo pergunta, abre aqui e termina na decisão em aberto
              * @default
              */
             episode_case: string;
+            /**
+             * Topic
+             * @description Modo pergunta: o tema da questão do capítulo, ex.: 'anafilaxia'
+             * @default
+             */
+            topic: string;
+            /**
+             * Protagonist Right
+             * @description Modo pergunta: se a protagonista acerta a decisão do final (revelado no começo do capítulo seguinte). Ela erra em cerca de 1 a cada 3. Vazio no último capítulo
+             */
+            protagonist_right?: boolean | null;
             /**
              * Season Progress
              * @description Arco longo: o que avança, muda ou é revelado na história maior neste capítulo
@@ -1637,6 +1741,17 @@ export interface components {
              */
             budget_brl: number;
             /**
+             * Exact Duration
+             * @description O vídeo fecha exatamente na duração (ao quadro)
+             * @default false
+             */
+            exact_duration: boolean;
+            /**
+             * Episode Mode
+             * @description Formato dos capítulos (vazio = caso; na entrevista, vazio = o Estrategista pergunta)
+             */
+            episode_mode?: ("caso" | "pergunta") | null;
+            /**
              * Client
              * @default revisio
              */
@@ -1690,6 +1805,17 @@ export interface components {
              */
             budget_brl: number;
             /**
+             * Exact Duration
+             * @description O vídeo fecha exatamente na duração (ao quadro)
+             * @default false
+             */
+            exact_duration: boolean;
+            /**
+             * Episode Mode
+             * @description Formato dos capítulos (vazio = caso; na entrevista, vazio = o Estrategista pergunta)
+             */
+            episode_mode?: ("caso" | "pergunta") | null;
+            /**
              * Client
              * @default revisio
              */
@@ -1737,6 +1863,12 @@ export interface components {
              * @default 8
              */
             budget_brl: number;
+            /**
+             * Exact Duration
+             * @description O vídeo fecha exatamente na duração (ao quadro)
+             * @default false
+             */
+            exact_duration: boolean;
             /**
              * Client
              * @default revisio
@@ -1794,11 +1926,23 @@ export interface components {
              */
             estimated_s?: number | null;
             /**
+             * Exact
+             * @description Duração exata: a edição fecha o vídeo no alvo, ao quadro
+             * @default false
+             */
+            exact: boolean;
+            /**
              * Over
              * @description Passou do alvo além da tolerância
              * @default false
              */
             over: boolean;
+            /**
+             * Short
+             * @description Duração exata: curto demais para fechar só com pausas
+             * @default false
+             */
+            short: boolean;
             /**
              * Auto Revisions
              * @default 0
@@ -1853,6 +1997,44 @@ export interface components {
         Feedback: {
             /** Feedback */
             feedback: string;
+        };
+        /**
+         * FinalQuestion
+         * @description Modo pergunta: a decisão em aberto com que o capítulo termina. A resposta abre o capítulo seguinte.
+         */
+        FinalQuestion: {
+            /**
+             * Decision
+             * @description O que a protagonista precisa decidir, em uma frase
+             */
+            decision: string;
+            /**
+             * Options
+             * @description Exatamente 3 opções curtas, na ordem A, B e C: o gabarito e os 2 distratores mais tentadores da questão
+             */
+            options: string[];
+            /**
+             * Answer
+             * @description A letra certa (segundo o gabarito)
+             * @enum {string}
+             */
+            answer: "A" | "B" | "C";
+            /**
+             * Protagonist Choice
+             * @description A letra que a protagonista escolhe (revelado só no capítulo seguinte). Igual a `answer` quando ela acerta
+             * @enum {string}
+             */
+            protagonist_choice: "A" | "B" | "C";
+            /**
+             * Consequence
+             * @description O que acontece por causa da escolha dela, mostrado na abertura do capítulo seguinte (se errou: a piora reversível e quem corrige)
+             */
+            consequence: string;
+            /**
+             * Pearl
+             * @description O gabarito em uma frase, para a abertura do capítulo seguinte: o sinal ou o raciocínio que decide, sem dose
+             */
+            pearl: string;
         };
         /** Finished */
         Finished: {
@@ -2180,6 +2362,29 @@ export interface components {
              */
             instruction?: string | null;
         };
+        /** Reopen */
+        Reopen: {
+            /**
+             * Feedback
+             * @description O que mudar no roteiro
+             */
+            feedback: string;
+            /**
+             * Duration S
+             * @description Nova duração (vazio = mantém)
+             */
+            duration_s?: number | null;
+            /**
+             * Exact
+             * @description Duração exata (vazio = mantém)
+             */
+            exact?: boolean | null;
+        };
+        /** RestartOut */
+        RestartOut: {
+            /** Message */
+            message: string;
+        };
         /** RestoreBible */
         RestoreBible: {
             /** Version */
@@ -2265,6 +2470,14 @@ export interface components {
              * @default []
              */
             setups: components["schemas"]["SetupUse"][];
+            /**
+             * Resolves Previous
+             * @description Só no modo pergunta, a partir do capítulo 2: como a abertura mostra a resposta do capítulo anterior (o que ela fez e o que aconteceu)
+             * @default
+             */
+            resolves_previous: string;
+            /** @description Só no modo pergunta: a decisão em aberto com que o capítulo termina (a última fala é o Narrador perguntando A, B ou C). Vazio no último capítulo da série */
+            final_question?: components["schemas"]["FinalQuestion"] | null;
         };
         /**
          * SeriesBible
@@ -2273,6 +2486,13 @@ export interface components {
         SeriesBible: {
             /** Title */
             title: string;
+            /**
+             * Episode Mode
+             * @description Formato dos capítulos (o estúdio define; mantenha)
+             * @default caso
+             * @enum {string}
+             */
+            episode_mode: "caso" | "pergunta";
             /**
              * Logline
              * @description A série em uma frase
@@ -2433,6 +2653,42 @@ export interface components {
             canon: {
                 [key: string]: unknown;
             };
+            /**
+             * Episode Mode
+             * @description caso = cada capítulo fecha seu caso; pergunta = termina numa decisão A/B/C que o próximo responde
+             * @enum {string}
+             */
+            episode_mode: "caso" | "pergunta";
+        };
+        /** SeriesDuration */
+        SeriesDuration: {
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Exact
+             * @default true
+             */
+            exact: boolean;
+            /**
+             * Apply To Chapters
+             * @description Muda também os capítulos já criados
+             * @default false
+             */
+            apply_to_chapters: boolean;
+            /**
+             * Episode Mode
+             * @description Formato dos capítulos (vazio = mantém). Mudar pede ao Roteirista da Série uma bíblia nova nesse formato
+             */
+            episode_mode?: ("caso" | "pergunta") | null;
+        };
+        /** SeriesDurationOut */
+        SeriesDurationOut: {
+            series: components["schemas"]["SeriesDetail"];
+            /**
+             * Reopen Chapters
+             * @description Capítulos que já têm roteiro: só mudam reabrindo o roteiro
+             */
+            reopen_chapters: number[];
         };
         /** SeriesRef */
         SeriesRef: {
@@ -2766,6 +3022,8 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /** @description Questão-alvo do capítulo (enunciado, gabarito e comentário): vira o caso e, no modo pergunta, a decisão do final */
+            question?: components["schemas"]["TargetQuestion"] | null;
         };
         /** Started */
         Started: {
@@ -2975,6 +3233,17 @@ export interface components {
              */
             short_arc: string;
             /**
+             * Episode Mode
+             * @description Formato dos capítulos de uma série: caso = cada capítulo abre e fecha o seu caso; pergunta = o capítulo termina numa decisão em aberto (A/B/C) que o seguinte responde
+             */
+            episode_mode?: ("caso" | "pergunta") | null;
+            /**
+             * Engagement
+             * @description Interação com o público: o que faz o espectador comentar, enviar e salvar (ex.: pergunta no final com A/B/C, enquete, desafio recorrente) e qual momento de cada capítulo é feito para isso
+             * @default
+             */
+            engagement: string;
+            /**
              * Setups
              * @description Ideias de plantações e colheitas (o que é plantado e onde volta)
              * @default
@@ -3113,6 +3382,55 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** SupervisorOut */
+        SupervisorOut: {
+            /** Id */
+            id: string;
+            /** Host */
+            host: string;
+            /** Pid */
+            pid: number;
+            /** Worker Pid */
+            worker_pid: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Worker Started At */
+            worker_started_at: string | null;
+            /**
+             * Restarts
+             * @description Quantas vezes o worker foi reiniciado desde que o supervisor subiu
+             */
+            restarts: number;
+            /** Last Restart At */
+            last_restart_at: string | null;
+            /** Last Restart Reason */
+            last_restart_reason: string | null;
+        };
+        /**
+         * TargetQuestion
+         * @description A questão de prova que vira o caso do capítulo (o enunciado, as alternativas e o gabarito).
+         */
+        TargetQuestion: {
+            /**
+             * Text
+             * @description Enunciado e alternativas, como na prova
+             */
+            text: string;
+            /**
+             * Answer
+             * @description Gabarito: a letra ou a alternativa certa
+             */
+            answer: string;
+            /**
+             * Explanation
+             * @description Comentário da questão: por que é essa e por que não as outras
+             * @default
+             */
+            explanation: string;
+        };
         /** Timeline */
         Timeline: {
             /** Width */
@@ -3141,6 +3459,16 @@ export interface components {
              * @default []
              */
             credits: string[];
+            /**
+             * Fit S
+             * @default 0
+             */
+            fit_s: number;
+            /**
+             * Fit Missing S
+             * @default 0
+             */
+            fit_missing_s: number;
         };
         /** TimelineClip */
         TimelineClip: {
@@ -3299,6 +3627,17 @@ export interface components {
             failed: number | null;
             /** Current */
             current: components["schemas"]["WorkerTask"][];
+            /**
+             * Supervisor
+             * @description Supervisor que reinicia este worker (studio up / studio worker)
+             */
+            supervisor?: string | null;
+            /**
+             * Restartable
+             * @description Dá para reiniciar pela página (o supervisor está vivo)
+             * @default false
+             */
+            restartable: boolean;
         };
         /** WorkerTask */
         WorkerTask: {
@@ -3335,6 +3674,11 @@ export interface components {
             orchestrator: components["schemas"]["ServiceStatus"];
             /** Processes */
             processes: components["schemas"]["WorkerProcess"][];
+            /**
+             * Supervisors
+             * @default []
+             */
+            supervisors: components["schemas"]["SupervisorOut"][];
             /** Queues */
             queues: components["schemas"]["QueueOut"][];
             /** Running */
@@ -4219,6 +4563,41 @@ export interface operations {
             };
         };
     };
+    reopen_api_stories__ref__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reopen"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoryDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     archive_api_stories__ref__archive_post: {
         parameters: {
             query?: never;
@@ -4847,6 +5226,41 @@ export interface operations {
             };
         };
     };
+    set_duration_api_series__ref__duration_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesDuration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDurationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     archive_api_series__ref__archive_post: {
         parameters: {
             query?: never;
@@ -5230,6 +5644,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Finished"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restart_all_api_workers_restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestartOut"];
+                };
+            };
+        };
+    };
+    restart_api_workers__worker_id__restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestartOut"];
                 };
             };
             /** @description Validation Error */

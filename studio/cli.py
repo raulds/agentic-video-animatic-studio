@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -17,8 +18,9 @@ from studio.config import settings
 from studio.db import session
 from studio.db.models import AgentRun, Asset, EventLog, Interview, Job, Series, Story
 from studio.pipeline import development, orchestrator, repo
-from studio.schemas import Briefing
+from studio.schemas import Briefing, TargetQuestion
 from studio.schemas.interview import StorySheet
+from studio.schemas.series import EPISODE_MODES
 
 app = typer.Typer(help="Revisio Studio: histórias em vídeo (animatic) feitas por agentes.",
                   no_args_is_help=True, add_completion=False)
@@ -63,6 +65,8 @@ def new(
     review: bool = typer.Option(True, help="--no-review desliga o Revisor (mais barato, sem checagem)"),
     budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto em reais (por capítulo)"),
     rapido: bool = typer.Option(False, "--rapido", help="Pula a entrevista e a bíblia: história avulsa direto da ideia"),
+    exact: bool = typer.Option(False, "--exact", help="O vídeo fecha exatamente na duração (ao quadro)"),
+    mode: str = typer.Option(None, "--mode", help="Formato dos capítulos: caso (fecha o caso) ou pergunta (termina em A/B/C)"),
 ):
     """Começa uma história nova com uma entrevista. Use --rapido para ir direto da ideia à produção."""
     client_id = _upsert_client(client)
@@ -70,7 +74,7 @@ def new(
         if not idea:
             raise typer.BadParameter("No modo --rapido, passe a ideia com --idea")
         briefing = Briefing(idea=idea, platform=platform, format=format, target_duration_s=duration or 40,
-                            notes=notes)
+                            exact_duration=exact, notes=notes)
         with session() as s:
             story = Story(client_id=client_id, briefing=briefing.model_dump(mode="json"),
                           options={"images": images, "review": review, "budget_brl": budget}, stage="concept",
@@ -84,12 +88,12 @@ def new(
 
     prefill = StorySheet(duration_s=duration, chapters=chapters,
                          kind=None if chapters is None else ("avulsa" if chapters == 1 else "serie"),
-                         notes=notes)
+                         notes=notes, episode_mode=_mode(mode))
     if not idea:
         idea = typer.prompt("Qual é a ideia da história?")
     iid = development.start_interview(client_id, idea, {
         "format": format, "platform": platform, "notes": notes, "images": images, "review": review,
-        "budget_brl": budget}, prefill)
+        "budget_brl": budget, "exact_duration": exact, "episode_mode": _mode(mode)}, prefill)
     typer.echo(f"Entrevista {str(iid)[:8]}. Comandos: /ficha  /decide  /rascunho  /sair  /ajuda\n")
     _converse(iid, development.first_message(idea))
 
@@ -98,14 +102,14 @@ def new(
 
 INTERVIEW_HELP = """Comandos da entrevista:
   /ficha     mostra o que já foi decidido e o que falta
-  /decide    deixa o Entrevistador decidir o ponto atual
+  /decide    deixa o Estrategista decidir o ponto atual
   /rascunho  encerra agora e escreve a bíblia com o que tem (o que faltar, o Roteirista decide)
   /sair      pausa (continue depois com: studio interview resume <id>)
   /ajuda     mostra esta lista"""
 
 
 def _agent_says(text: str) -> None:
-    typer.echo(typer.style("\nEntrevistador: ", bold=True) + text + "\n")
+    typer.echo(typer.style("\nEstrategista: ", bold=True) + text + "\n")
 
 
 def _converse(iid: uuid.UUID, first: str | None = None) -> None:
@@ -145,7 +149,7 @@ def _converse(iid: uuid.UUID, first: str | None = None) -> None:
             message = "/sair"
             continue
         except Exception as e:     # erro de rede/API: a conversa fica salva até a última rodada
-            typer.echo(f"Erro ao falar com o Entrevistador: {e}\nTente de novo, ou /sair para pausar.")
+            typer.echo(f"Erro ao falar com o Estrategista: {e}\nTente de novo, ou /sair para pausar.")
             message = None
             continue
         _agent_says(turn.message)
@@ -203,7 +207,7 @@ def interview_show(interview: str):
         iv = s.get(Interview, iid)
         typer.echo(StorySheet.model_validate(iv.sheet).to_text() + "\n")
         for item in iv.transcript:
-            who = "Entrevistador" if item["role"] == "agent" else "Você"
+            who = "Estrategista" if item["role"] == "agent" else "Você"
             typer.echo(f"{who}: {item['text']}\n")
         typer.echo(f"Custo da entrevista: {costs.brl(iv.cost_usd)}")
 
@@ -258,8 +262,11 @@ def status(story: str):
         if measured := orchestrator.speech_duration(s, sid):
             est = orchestrator.estimated_video_s(*measured)
             target = st.briefing["target_duration_s"]
-            warn = "  ⚠ acima do alvo" if est > target * (1 + settings.duration_tolerance) else ""
-            typer.echo(f"Duração: falas {measured[0]:.0f}s, vídeo ~{est:.0f}s (alvo {target}s){warn}")
+            low, high = orchestrator.duration_window(st.briefing)
+            warn = ("  ⚠ acima do alvo" if est > high else
+                    "  ⚠ curto para a duração exata" if low is not None and est < low else "")
+            exact = ", exata" if st.briefing.get("exact_duration") else ""
+            typer.echo(f"Duração: falas {measured[0]:.0f}s, vídeo ~{est:.0f}s (alvo {target}s{exact}){warn}")
         for owner, a in sorted(assets.items()):
             review = a.meta.get("review") or {}
             if review.get("gave_up"):
@@ -277,6 +284,44 @@ def status(story: str):
                        f"(US$ {sum(cost.values()):.2f}) — {parts}")
         if video := assets.get("video"):
             typer.echo(f"Vídeo: {storage.absolute(video.path)}")
+
+
+@app.command()
+def jobs(story: Annotated[str | None, typer.Argument(help="História (id ou começo dele); vazio = todas")] = None):
+    """Jobs em andamento e com falha: há quanto tempo a tentativa atual roda, se algum worker está com
+    ela agora e o último erro. Serve para entender uma história parada."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from studio import worker_status
+    from studio.db.models import Job, Story
+    from studio.pipeline.orchestrator import STALE_GRACE_S, TIME_LIMIT_S
+
+    busy = {arg for w in worker_status.read_all() for t in w.get("current", []) for arg in t.get("args", [])}
+    now = datetime.now(UTC)
+    with session() as s:
+        q = select(Job, Story.title).join(Story, Story.id == Job.story_id).where(
+            Job.status.in_(("queued", "running", "failed"))).order_by(Job.created_at)
+        if story:
+            q = q.where(Job.story_id == _story_id(story))
+        rows = s.execute(q).all()
+    if not rows:
+        typer.echo("Nenhum job na fila, rodando ou com falha.")
+        return
+    for job, title in rows:
+        since = job.started_at or job.created_at
+        minutes = (now - since).total_seconds() / 60
+        if job.status == "running":
+            limit = (TIME_LIMIT_S.get(job.actor, 1800) + STALE_GRACE_S) / 60
+            where = "um worker está com ele" if str(job.id) in busy else (
+                f"NENHUM worker está com ele (vira nova tentativa depois de {limit:.0f} min)")
+        else:
+            where = "esperando na fila" if job.status == "queued" else "falhou"
+        typer.echo(f"{str(job.story_id)[:8]} {title[:28]:28} {job.key:24} {job.status:8} "
+                   f"tentativa {job.attempts} · {minutes:5.1f} min · {where}")
+        if job.error:
+            typer.echo(f"{'':38}último erro: {job.error[:300]}")
 
 
 @app.command()
@@ -366,6 +411,19 @@ def redo(story: str, owner: str = typer.Argument(help="shot:7 | line:2.1 | ref:B
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
     typer.echo(f"Refazendo {owner}" + (f" ({instruction})." if instruction else "."))
+
+
+@app.command()
+def reopen(story: str, feedback: str,
+           duration: int = typer.Option(None, help="Nova duração em segundos"),
+           exact: bool = typer.Option(None, "--exact/--not-exact", help="Duração exata (vazio = mantém)")):
+    """Volta um capítulo pronto para o roteiro, com o seu pedido (e uma duração nova, se quiser).
+    Ficam o conceito e a arte; vozes, imagens, som e vídeo são refeitos."""
+    try:
+        orchestrator.reopen_script(_story_id(story), feedback, duration, exact)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo("Roteiro reaberto. O Roteirista está fazendo a versão nova.")
 
 
 @app.command()
@@ -465,10 +523,13 @@ def series_new(
     notes: str = typer.Option(""),
     images: str = typer.Option("gemini", help="gemini ou placeholder"),
     budget: float = typer.Option(settings.story_budget_brl, help="Teto de gasto por capítulo, em reais"),
+    exact: bool = typer.Option(False, "--exact", help="Cada capítulo fecha exatamente na duração (ao quadro)"),
+    mode: str = typer.Option(None, "--mode", help="Formato dos capítulos: caso (fecha o caso) ou pergunta (termina em A/B/C)"),
 ):
     """Modo rápido: escreve a bíblia direto da ideia, sem entrevista (o normal é `studio new`)."""
     client_id = _upsert_client(client)
-    sid = development.create_series(client_id, idea, chapters, duration, format, platform, notes, images, budget)
+    sid = development.create_series(client_id, idea, chapters, duration, format, platform, notes, images, budget,
+                                    exact_duration=exact, episode_mode=_mode(mode) or "caso")
     typer.echo("Escrevendo a bíblia da série (leva ~1 minuto)...")
     path = _dev(development.write_bible, sid)
     _print_bible(sid)
@@ -502,12 +563,63 @@ def series_list():
 
 @series_app.command("chapter")
 def series_chapter(series: str, number: int,
-                   force: bool = typer.Option(False, "--force", help="Começa mesmo sem a arte do capítulo anterior aprovada")):
-    """Começa a produção de um capítulo (precisa da bíblia aprovada e da arte do anterior aprovada)."""
+                   force: bool = typer.Option(False, "--force", help="Começa mesmo sem a arte do capítulo anterior aprovada"),
+                   question: str = typer.Option("", "--question", "-q",
+                                                help="Questão-alvo: enunciado e alternativas (ou @arquivo.txt)"),
+                   answer: str = typer.Option("", "--answer", "-a", help="Gabarito da questão-alvo (ex.: C)"),
+                   explanation: str = typer.Option("", "--explanation", "-e",
+                                                   help="Comentário da questão (ou @arquivo.txt)")):
+    """Começa a produção de um capítulo (precisa da bíblia aprovada e da arte do anterior aprovada).
+    Com --question e --answer, a questão-alvo vira o caso do capítulo (e, no modo pergunta, a decisão do final)."""
     sid = _dev(development.find_series, series)
-    story_id = _dev(development.start_chapter, sid, number, force)
+    target = None
+    if question or answer:
+        if not (question and answer):
+            raise typer.BadParameter("Passe a questão-alvo com --question e o gabarito com --answer")
+        target = TargetQuestion(text=_text_or_file(question), answer=answer,
+                                explanation=_text_or_file(explanation))
+    story_id = _dev(development.start_chapter, sid, number, force, target)
     typer.echo(f"Capítulo {number} começou: história {str(story_id)[:8]}. "
                f"Acompanhe: uv run studio watch {str(story_id)[:8]}")
+
+
+@series_app.command("format")
+def series_format(series: str, mode: str = typer.Argument(help="caso (fecha o caso no capítulo) ou pergunta "
+                                                                 "(termina numa decisão A/B/C)")):
+    """Muda o formato dos capítulos. Se a série já tem bíblia, o Roteirista da Série escreve uma versão nova
+    nesse formato (os capítulos já produzidos não mudam) e você aprova."""
+    sid = _dev(development.find_series, series)
+    rewrite = _dev(development.set_episode_mode, sid, _mode(mode))
+    typer.echo(f"Formato: {EPISODE_MODES[mode]}.")
+    if rewrite:
+        typer.echo(f"O Roteirista da Série está adaptando a bíblia (precisa do worker rodando). Depois: "
+                   f"uv run studio bible show {series}  e  uv run studio bible approve {series}")
+
+
+def _mode(mode: str | None) -> str | None:
+    if mode not in (None, *EPISODE_MODES):
+        raise typer.BadParameter(f"Formato desconhecido: {mode} (use caso ou pergunta)")
+    return mode
+
+
+def _text_or_file(value: str) -> str:
+    """`@caminho` lê o texto de um arquivo (para enunciados longos)."""
+    if value.startswith("@"):
+        return Path(value[1:]).expanduser().read_text(encoding="utf-8").strip()
+    return value
+
+
+@series_app.command("duration")
+def series_duration(series: str, seconds: int = typer.Argument(help="Duração de cada capítulo, em segundos"),
+                    exact: bool = typer.Option(True, "--exact/--not-exact", help="Fecha exatamente na duração"),
+                    chapters: bool = typer.Option(False, "--chapters", help="Muda também os capítulos já criados")):
+    """Muda a duração dos capítulos (ex.: 179 para fechar em 2:59)."""
+    sid = _dev(development.find_series, series)
+    reopen = development.set_series_duration(sid, seconds, exact, chapters)
+    typer.echo(f"Capítulos com {seconds}s" + (" (exata)." if exact else "."))
+    if reopen:
+        typer.echo("Já têm roteiro e só mudam reabrindo: " + ", ".join(f"cap. {n}" for n in reopen) +
+                   ". Use: uv run studio reopen <capítulo> \"pedido\"")
 
 
 # ------------------------------------------------------------------ biblioteca de sons
@@ -600,9 +712,14 @@ def run_orchestrator():
 
 @app.command()
 def worker(threads: int = typer.Option(4, help="Threads por processo")):
-    """Roda os workers Dramatiq (todas as filas)."""
-    sys.exit(subprocess.call([sys.executable, "-m", "dramatiq", "studio.tasks",
-                              "--processes", "1", "--threads", str(threads)]))
+    """Roda os workers Dramatiq (todas as filas), com o supervisor: se o worker cair ou você pedir
+    Reiniciar na página Workers, ele sobe de novo."""
+    from studio.supervisor import Supervisor, stop_on_sigterm
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
+    stop_on_sigterm()
+    sup = Supervisor(threads)
+    sup.run_in_background()
+    sys.exit(sup.wait())
 
 
 def _web_cmd(host: str, port: int, reload: bool) -> list[str]:
@@ -635,9 +752,14 @@ def up(threads: int = typer.Option(4, help="Threads do worker"),
        host: str = typer.Option(settings.web_host, help="Endereço da interface (com --web)"),
        port: int = typer.Option(settings.web_port, help="Porta da interface (com --web)"),
        reload: bool = typer.Option(False, help="Recarrega a API quando o código muda (com --web)")):
-    """Worker + orquestrador num terminal só (e, com --web, a interface em http://localhost:8000)."""
-    procs = [subprocess.Popen([sys.executable, "-m", "dramatiq", "studio.tasks",
-                               "--processes", "1", "--threads", str(threads)])]
+    """Worker + orquestrador num terminal só (e, com --web, a interface em http://localhost:8000).
+
+    O worker roda sob o supervisor: se cair, ou se você pedir Reiniciar na página Workers, ele sobe de novo."""
+    from studio.supervisor import Supervisor, stop_on_sigterm
+    stop_on_sigterm()
+    sup = Supervisor(threads)
+    sup.run_in_background()
+    procs = []
     if with_web:
         typer.echo(f"Interface em http://{host}:{port}")
         procs.append(subprocess.Popen(_web_cmd(host, port, reload)))
@@ -646,10 +768,14 @@ def up(threads: int = typer.Option(4, help="Threads do worker"),
     except KeyboardInterrupt:
         pass
     finally:
+        sup.stop()
         for proc in procs:
             proc.terminate()
         for proc in procs:
-            proc.wait(timeout=30)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
 
 
 if __name__ == "__main__":

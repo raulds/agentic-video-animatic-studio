@@ -21,6 +21,13 @@ export type SoundOut = Schemas['SoundOut']
 export type InterviewDetail = Schemas['InterviewDetail']
 export type SeriesBible = Schemas['SeriesBible']
 export type DiffEntry = Schemas['DiffEntry']
+export type EpisodeMode = SeriesDetail['episode_mode']
+
+/** Formato dos capítulos de uma série. */
+export const EPISODE_MODES: Record<EpisodeMode, string> = {
+  caso: 'Caso fechado em cada capítulo',
+  pergunta: 'Pergunta no final (A, B ou C)',
+}
 
 /** Erro de uma chamada à API, com a mensagem que o servidor mandou (em português). */
 export class ApiError extends Error {

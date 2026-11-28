@@ -43,6 +43,7 @@ export function ScriptTab({ story }: { story: Detail }) {
   const s = script.data.data
   const d = story.duration
   const inherited = casting.data?.feedback === '[herdado da série]'
+  const target = (story.briefing as { question?: Schemas['TargetQuestion'] | null }).question
   let index = -1
 
   return (
@@ -60,6 +61,9 @@ export function ScriptTab({ story }: { story: Detail }) {
         </CardHeader>
         <CardContent className="space-y-5">
           <p className="text-sm"><span className="font-medium">Gancho:</span> {s.hook}</p>
+          {s.resolves_previous ? (
+            <p className="rounded-md bg-zinc-50 p-2 text-sm"><span className="font-medium">Abre com a resposta do capítulo anterior:</span> {s.resolves_previous}</p>
+          ) : null}
           {s.scenes.map((scene) => (
             <div key={scene.number}>
               <h4 className="text-sm font-semibold">Cena {scene.number}: {scene.location} ({scene.time_of_day})</h4>
@@ -76,17 +80,28 @@ export function ScriptTab({ story }: { story: Detail }) {
             </div>
           ))}
           {s.call_to_action ? <p className="text-sm"><span className="font-medium">CTA:</span> {s.call_to_action}</p> : null}
+          {s.final_question ? <FinalQuestionCard q={s.final_question} /> : null}
         </CardContent>
       </Card>
 
       <div className="space-y-4">
+        {target ? (
+          <Card>
+            <CardHeader><CardTitle>Questão-alvo</CardTitle></CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <p className="whitespace-pre-wrap">{target.text}</p>
+              <p><b>Gabarito:</b> {target.answer}</p>
+              {target.explanation ? <p className="whitespace-pre-wrap text-xs text-zinc-600">{target.explanation}</p> : null}
+            </CardContent>
+          </Card>
+        ) : null}
         <Card>
           <CardHeader><CardTitle>Duração</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
-            <p>Alvo: <b>{d.target_s} s</b></p>
+            <p>Alvo: <b>{d.target_s} s</b>{d.exact ? ' (exata: a edição fecha com pausas)' : ''}</p>
             <p>Pelo texto: {seconds(d.script_estimate_s)}</p>
             <p>Falas gravadas: {seconds(d.speech_s)}</p>
-            <p className={cn(d.over && 'font-medium text-amber-700')}>Vídeo estimado: {seconds(d.estimated_s)}</p>
+            <p className={cn((d.over || d.short) && 'font-medium text-amber-700')}>Vídeo estimado: {seconds(d.estimated_s)}</p>
             {d.auto_revisions ? <p className="text-xs text-zinc-500">{d.auto_revisions} corte(s) automático(s) por duração</p> : null}
           </CardContent>
         </Card>
@@ -219,6 +234,29 @@ function LineRow({ story, line, playing, asset }: {
       {asset ? <audio className="mt-2 h-8 w-full" controls preload="none" src={asset.url} /> : (
         <p className="mt-1 text-xs text-zinc-400">gravando…</p>
       )}
+    </div>
+  )
+}
+
+
+/** Modo pergunta: a decisão em aberto do final. A escolha dela só aparece no capítulo seguinte. */
+function FinalQuestionCard({ q }: { q: Schemas['FinalQuestion'] }) {
+  const right = q.protagonist_choice === q.answer
+  return (
+    <div className="rounded-md border border-indigo-200 bg-indigo-50/60 p-3 text-sm">
+      <p className="mb-1 font-medium">Pergunta do final: {q.decision}</p>
+      <ol className="mb-2 space-y-0.5">
+        {q.options.map((o, i) => {
+          const letter = 'ABC'[i]
+          return (
+            <li key={letter} className={cn(letter === q.answer && 'font-medium text-emerald-800')}>
+              {letter}) {o}{letter === q.answer ? ' ✓' : ''}{letter === q.protagonist_choice ? ' ← a escolha dela' : ''}
+            </li>
+          )
+        })}
+      </ol>
+      <p className="text-xs text-zinc-600">No próximo capítulo ela {right ? 'acerta' : 'erra'}: {q.consequence}</p>
+      <p className="text-xs text-zinc-600"><b>Gabarito em uma frase:</b> {q.pearl}</p>
     </div>
   )
 }

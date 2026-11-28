@@ -10,7 +10,8 @@ const EVENT_TEXT: Record<string, string> = {
   'story.created': 'História criada', 'story.stage.changed': 'Mudou de etapa', 'story.awaiting_approval': 'Esperando aprovação',
   'story.approved': 'Aprovado', 'story.revision.requested': 'Ajuste pedido', 'story.redo.requested': 'Refazer pedido',
   'story.retry.requested': 'Tentar de novo', 'story.failed': 'Falhou', 'story.budget.exceeded': 'Orçamento atingido',
-  'script.duration.exceeded': 'Roteiro passou da duração',
+  'script.duration.exceeded': 'Roteiro passou da duração', 'script.duration.short': 'Roteiro curto para a duração exata',
+  'story.script.reopened': 'Roteiro reaberto',
 }
 
 function describe(type: string) {

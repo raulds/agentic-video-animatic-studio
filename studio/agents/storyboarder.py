@@ -3,7 +3,7 @@
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 from studio.agents.deps import StudioDeps
-from studio.llm import creative_model, load_prompt
+from studio.llm import writer_model, load_prompt
 from studio.schemas import Storyboard
 
 storyboarder = Agent(
@@ -91,5 +91,5 @@ def visual_setup_problems(deps: StudioDeps, board: Storyboard) -> list[str]:
 
 async def run(deps: StudioDeps):
     return await storyboarder.run(
-        "Crie o storyboard do roteiro aprovado.", deps=deps, model=creative_model(deps)
+        "Crie o storyboard do roteiro aprovado.", deps=deps, model=writer_model(deps)
     )

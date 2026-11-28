@@ -34,6 +34,12 @@ export function Banners({ story }: { story: Detail }) {
           <p className="mt-1">O vídeo ficaria com ~{seconds(d.estimated_s)} para um alvo de {d.target_s} s. Aprove assim ou peça um ajuste com o que cortar.</p>
         </div>
       ) : null}
+      {d.short && d.auto_revisions >= 2 && story.stage === 'script' ? (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="flex items-center gap-2 font-medium"><TriangleAlert className="size-4" /> Fala curta para a duração exata depois de {d.auto_revisions} tentativas automáticas</p>
+          <p className="mt-1">As vozes dão ~{seconds(d.estimated_s)} para um alvo de {d.target_s} s: a edição só completa a diferença com pausas, e ela ficaria longa. Peça um ajuste dizendo o que acrescentar (uma cena, mais falas) ou aprove assim.</p>
+        </div>
+      ) : null}
     </div>
   )
 }

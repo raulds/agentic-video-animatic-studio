@@ -16,6 +16,8 @@ LABELS = {
     "world": "Mundo: onde e quando se passa",
     "long_arc": "Esquema do arco longo",
     "short_arc": "Esquema do arco curto",
+    "episode_mode": "Formato dos capítulos (caso fechado ou pergunta no final)",
+    "engagement": "Interação com o público",
     "setups": "Plantações e colheitas",
     "tropes": "Tropos (seguir ou subverter)",
     "brand_role": "Papel da marca na história",
@@ -39,6 +41,12 @@ class StorySheet(BaseModel):
                           "temporada; numa avulsa, como o protagonista muda do início ao fim")
     short_arc: str = Field("", description="Arco curto: a estrutura que todo capítulo segue "
                            "(ex.: caso da semana: problema → tentativa errada → virada → resolução)")
+    episode_mode: Literal["caso", "pergunta"] | None = Field(
+        None, description="Formato dos capítulos de uma série: caso = cada capítulo abre e fecha o seu caso; "
+        "pergunta = o capítulo termina numa decisão em aberto (A/B/C) que o seguinte responde")
+    engagement: str = Field("", description="Interação com o público: o que faz o espectador comentar, enviar "
+                            "e salvar (ex.: pergunta no final com A/B/C, enquete, desafio recorrente) e qual "
+                            "momento de cada capítulo é feito para isso")
     setups: str = Field("", description="Ideias de plantações e colheitas (o que é plantado e onde volta)")
     tropes: str = Field("", description="Tropos que a história usa e se segue ou subverte cada um")
     brand_role: str = Field("", description="Como a marca aparece (ou se não aparece)")
@@ -50,7 +58,7 @@ class StorySheet(BaseModel):
         required = ["kind", "duration_s", "audience", "premise", "protagonists", "tone", "short_arc"]
         if self.kind == "serie":
             required[1:1] = ["chapters"]
-            required.append("long_arc")
+            required += ["long_arc", "engagement"]
         return required
 
     def missing(self) -> list[str]:
@@ -84,7 +92,7 @@ class StorySheet(BaseModel):
 
 
 class InterviewTurn(BaseModel):
-    """Saída do Entrevistador a cada rodada. A mensagem vem primeiro: é ela que aparece na tela
+    """Saída do Estrategista a cada rodada. A mensagem vem primeiro: é ela que aparece na tela
     enquanto o modelo escreve (a ficha chega logo depois)."""
 
     message: str = Field(description="O que você diz ao usuário: um comentário curto sobre a resposta "

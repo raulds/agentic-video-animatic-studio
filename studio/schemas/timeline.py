@@ -39,6 +39,9 @@ class Timeline(BaseModel):
     audio: list[AudioItem] = []
     subtitles: list[Subtitle] = []
     credits: list[str] = []     # sons que exigem crédito (licença CC BY)
+    # Duração exata: respiros acrescentados (+) ou tirados (−) para fechar no alvo, e o que não coube
+    fit_s: float = 0.0
+    fit_missing_s: float = 0.0
 
     @staticmethod
     def overlap(clip: TimelineClip) -> float:

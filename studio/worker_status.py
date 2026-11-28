@@ -41,10 +41,12 @@ class WorkerStatus(dramatiq.Middleware):
         self.started_at = time.time()
         self.stop = threading.Event()
         self.redis = None
+        self.broker_id = ""
 
     # ------------------------------------------------------------------ ciclo de vida do worker
 
     def after_worker_boot(self, broker, worker) -> None:
+        self.broker_id = getattr(broker, "broker_id", "")     # para o supervisor devolver as mensagens à fila
         self.threads = worker.worker_threads
         self.queues = sorted(q for q in (worker.consumer_whitelist or broker.get_declared_queues())
                              if not q.endswith(".DQ"))
@@ -90,7 +92,8 @@ class WorkerStatus(dramatiq.Middleware):
             current = sorted(self.current.values(), key=lambda t: t["thread"])
             return {"id": worker_id(), "host": socket.gethostname(), "pid": os.getpid(), "threads": self.threads,
                     "queues": self.queues, "started_at": self.started_at, "seen_at": time.time(),
-                    "processed": self.processed, "failed": self.failed, "current": current}
+                    "processed": self.processed, "failed": self.failed, "current": current,
+                    "broker_id": self.broker_id, "supervisor": os.environ.get("STUDIO_SUPERVISOR")}
 
     def publish(self) -> None:
         self.redis = self.redis or events._redis()

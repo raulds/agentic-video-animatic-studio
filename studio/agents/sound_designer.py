@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 from studio.db.models import Sound
-from studio.llm import creative_model, fast_model, load_prompt
+from studio.llm import fast_model, load_prompt
 from studio.schemas import Script, Storyboard, StoryConcept
 from studio.schemas.sound import SoundDesign, SoundQueries
 
@@ -95,4 +95,4 @@ async def search_queries(deps: SoundDeps):
 
 
 async def run(deps: SoundDeps):
-    return await sound_designer.run("Faça a sonoplastia.", deps=deps, model=creative_model(deps))
+    return await sound_designer.run("Faça a sonoplastia.", deps=deps, model=fast_model(deps))

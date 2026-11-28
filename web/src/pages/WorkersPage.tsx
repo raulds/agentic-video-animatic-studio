@@ -1,11 +1,13 @@
-import { AlertTriangle, Cpu, Inbox, Loader2, Radio, RotateCcw } from 'lucide-react'
+import { AlertTriangle, Cpu, Inbox, Loader2, Power, Radio, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Schemas } from '../api/client'
-import { useWorkers } from '../api/hooks'
+import { useRestartWorker, useWorkers } from '../api/hooks'
 import { Empty, ErrorState, Loading, PageTitle, Section } from '../components/States'
 import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
 import { Card, CardContent } from '../components/ui/card'
+import { Dialog, DialogContent } from '../components/ui/dialog'
 import { cn, formatDateTime, timeAgo } from '../lib/utils'
 
 type Job = Schemas['JobOut']
@@ -26,6 +28,15 @@ function elapsed(from: string | null | undefined, now: number) {
   if (s < 60) return `${s} s`
   const m = Math.floor(s / 60)
   return m < 60 ? `${m} min ${s % 60} s` : `${Math.floor(m / 60)} h ${m % 60} min`
+}
+
+/** Acima disso, uma tarefa provavelmente travou (segundos, por fila). */
+const STUCK_AFTER_S: Record<string, number> = {
+  agents: 5 * 60, 'media.image': 3 * 60, 'media.audio': 2 * 60, render: 15 * 60, series: 10 * 60,
+}
+
+function seconds(from: string, now: number) {
+  return (now - new Date(from).getTime()) / 1000
 }
 
 const STATE: Record<Job['state'], [string, 'running' | 'warning' | 'failed' | 'neutral' | 'done']> = {
@@ -52,7 +63,8 @@ export function WorkersPage() {
 
   return (
     <>
-      <PageTitle title="Workers" subtitle="Quem executa os jobs do orquestrador: agentes, imagens, vozes, edição e render. Atualiza sozinho." />
+      <PageTitle title="Workers" subtitle="Quem executa os jobs do orquestrador: agentes, imagens, vozes, edição e render. Atualiza sozinho."
+        actions={data.supervisors.length ? <RestartButton label="Reiniciar workers" tasks={busy} /> : null} />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={<Radio />} label="Orquestrador" tone={data.orchestrator.ok ? 'ok' : 'bad'}
@@ -70,6 +82,13 @@ export function WorkersPage() {
           Nenhum worker vivo: os jobs ficam na fila até um subir. Rode <code className="rounded bg-white px-1">uv run studio up --web</code>.
         </div>
       ) : null}
+
+      {data.supervisors.map((sup) => (
+        <p key={sup.id} className="-mt-3 mb-4 text-xs text-zinc-500">
+          Supervisor <code>{sup.host} · pid {sup.pid}</code> ({sup.restarts ? `${sup.restarts} reinício(s); o último ${timeAgo(sup.last_restart_at!)}: ${sup.last_restart_reason}` : 'nenhum reinício'}).
+          Se o worker cair, ele sobe de novo sozinho.
+        </p>
+      ))}
 
       <Section title="Processos" count={data.processes.length}>
         {data.processes.length ? (
@@ -197,7 +216,11 @@ function ProcessCard({ process: p, now }: { process: Schemas['WorkerProcess']; n
           <span className="font-mono text-sm">{p.host ? `${p.host} · pid ${p.pid}` : p.id}</span>
           {p.alive ? <Badge tone="done">vivo</Badge> : <Badge tone="failed">sem sinal há {elapsed(p.seen_at, now)}</Badge>}
           {p.started_at ? <span className="ml-auto text-xs text-zinc-500">no ar há {elapsed(p.started_at, now)}</span> : null}
+          {p.restartable ? <RestartButton workerId={p.id} label="Reiniciar" tasks={p.current.length} small /> : null}
         </div>
+        {p.detailed && !p.restartable ? (
+          <p className="text-xs text-zinc-500">Sem supervisor (worker de antes desta versão): para poder reiniciar por aqui, pare e suba de novo com <code>uv run studio up --web</code>.</p>
+        ) : null}
         {p.detailed ? (
           <>
             <p className="text-xs text-zinc-500">
@@ -206,9 +229,11 @@ function ProcessCard({ process: p, now }: { process: Schemas['WorkerProcess']; n
             <div className="space-y-1">
               {Array.from({ length: slots }, (_, i) => i + 1).map((n) => {
                 const t = byThread.get(n)
+                const stuck = t ? seconds(t.started_at, now) > (STUCK_AFTER_S[t.queue] ?? 600) : false
                 return (
                   <div key={n} className={cn('flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm',
-                    t ? 'border-sky-200 bg-sky-50/60' : 'border-dashed border-zinc-200 text-zinc-400')}>
+                    stuck ? 'border-amber-300 bg-amber-50' : t ? 'border-sky-200 bg-sky-50/60' : 'border-dashed border-zinc-200 text-zinc-400')}
+                    title={stuck ? 'Passou muito do tempo normal desta tarefa: pode ter travado. Reiniciar o worker devolve a tarefa para a fila.' : undefined}>
                     <span className="w-14 shrink-0 text-xs text-zinc-500">thread {n}</span>
                     {t ? (
                       <>
@@ -220,6 +245,7 @@ function ProcessCard({ process: p, now }: { process: Schemas['WorkerProcess']; n
                           <Link className="truncate text-indigo-700 hover:underline" to={`/series/${t.series_short_id}`}>{t.story_title || t.series_short_id}</Link>
                         ) : null}
                         {t.retries ? <Badge tone="warning">tentativa {t.retries + 1}</Badge> : null}
+                        {stuck ? <Badge tone="warning">parece travada</Badge> : null}
                         <span className="ml-auto shrink-0 text-xs tabular-nums text-zinc-600">{elapsed(t.started_at, now)}</span>
                       </>
                     ) : <span className="text-xs">livre</span>}
@@ -251,5 +277,38 @@ function JobRow({ job: j, now }: { job: Job; now: number }) {
         {j.state === 'queued' ? 'esperando há ' : ''}{elapsed(since, now)}
       </span>
     </div>
+  )
+}
+
+/** Reiniciar um worker (ou todos): confirma antes, porque interrompe o que está rodando. */
+function RestartButton({ workerId, label, tasks, small }: { workerId?: string; label: string; tasks: number; small?: boolean }) {
+  const restart = useRestartWorker()
+  const [open, setOpen] = useState(false)
+  async function confirm() {
+    await restart.mutateAsync(workerId)
+    setOpen(false)
+  }
+  return (
+    <>
+      <Button size={small ? 'sm' : 'default'} variant="outline" disabled={restart.isPending} onClick={() => setOpen(true)}>
+        <Power /> {restart.isPending ? 'Reiniciando…' : label}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title={workerId ? 'Reiniciar este worker?' : 'Reiniciar os workers?'}
+          description="O processo é encerrado na hora, junto com o que ele abriu (um ffmpeg travado, por exemplo), e um novo sobe em seguida.">
+          <div className="space-y-3 text-sm">
+            <p>
+              {tasks
+                ? `${tasks} tarefa(s) em andamento voltam para a fila agora e recomeçam do zero. O que já foi gasto nelas não volta.`
+                : 'Nenhuma tarefa em andamento agora.'}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+              <Button onClick={confirm} disabled={restart.isPending}><Power /> Reiniciar</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

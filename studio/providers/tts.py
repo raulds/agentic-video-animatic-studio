@@ -26,6 +26,15 @@ VOICES: dict[str, tuple[str, str]] = {
 }
 
 
+# Tempo máximo de uma fala (a chamada inteira). Fica abaixo do limite do job de áudio (4 min), para
+# virar um erro comum, com nova tentativa, em vez de estourar o job.
+CALL_TIMEOUT_S = 150
+
+
+class TTSIncomplete(RuntimeError):
+    """O TTS parou antes do fim (ou não devolveu áudio). Vale nova tentativa."""
+
+
 _lock = threading.Lock()
 _instance: genai.Client | None = None
 
@@ -56,5 +65,13 @@ def synthesize(text: str, voice: str, style: str = "") -> bytes:
         input=[{"type": "user_input", "content": [block]}],
         response_format={"type": "audio"},
         generation_config={"speech_config": [{"voice": voice}]},
+        timeout=CALL_TIMEOUT_S,
+        # Uma fala nunca precisa de continuação. Se o modelo chega ao limite de geração, ele desandou
+        # (áudio sem fim); continuar só emendava mais trechos e deixava o job rodando até estourar.
+        automatic_continuation=False,
     )
-    return base64.b64decode(interaction.output_audio.data)
+    status = getattr(interaction, "status", None)
+    audio = getattr(interaction, "output_audio", None)
+    if status not in (None, "completed") or audio is None or not audio.data:
+        raise TTSIncomplete(f"o TTS parou sem terminar a fala (status {status!r})")
+    return base64.b64decode(audio.data)

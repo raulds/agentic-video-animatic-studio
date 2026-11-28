@@ -30,3 +30,8 @@ export function formatDateTime(iso: string): string {
 }
 
 export const seconds = (value: number | null | undefined) => (value == null ? '—' : `${Math.round(value)} s`)
+
+/** "2:59" a partir de segundos. */
+export function clock(total: number) {
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}

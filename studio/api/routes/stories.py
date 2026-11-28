@@ -32,7 +32,7 @@ def create_story(body: S.CreateStory):
     """Modo rápido: história avulsa direto da ideia, sem entrevista nem bíblia."""
     client_id = development.upsert_client(body.client)
     briefing = Briefing(idea=body.idea, platform=body.platform, format=body.format,
-                        target_duration_s=body.duration, notes=body.notes)
+                        target_duration_s=body.duration, exact_duration=body.exact_duration, notes=body.notes)
     with session() as s:
         story = Story(client_id=client_id, briefing=briefing.model_dump(mode="json"),
                       options={"images": body.images, "review": body.review, "budget_brl": body.budget_brl},
@@ -150,6 +150,15 @@ def revise(ref: str, body: S.Feedback):
 def redo(ref: str, body: S.Redo):
     sid = _story_id(ref)
     orchestrator.redo(sid, body.owner, body.instruction)
+    return _detail(sid)
+
+
+@router.post("/{ref}/reopen", response_model=S.StoryDetail)
+def reopen(ref: str, body: S.Reopen):
+    """Volta para o roteiro (depois de aprovado, até com o vídeo pronto), com o seu pedido e, se quiser,
+    uma duração nova. Ficam o conceito e a arte; vozes, imagens, som e vídeo são refeitos."""
+    sid = _story_id(ref)
+    orchestrator.reopen_script(sid, body.feedback, body.duration_s, body.exact)
     return _detail(sid)
 
 

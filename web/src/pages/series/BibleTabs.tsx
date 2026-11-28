@@ -1,9 +1,11 @@
-import { Check } from 'lucide-react'
+import { Check, Timer } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import type { Schemas, SeriesBible, SeriesDetail } from '../../api/client'
+import { EPISODE_MODES, type Schemas, type SeriesBible, type SeriesDetail } from '../../api/client'
+import { SeriesDurationDialog } from '../../components/DurationDialogs'
 import { Badge } from '../../components/ui/badge'
+import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
-import { cn } from '../../lib/utils'
+import { clock, cn } from '../../lib/utils'
 
 /** Texto que bíblias antigas (antes da entrevista) não têm. */
 export function Missing({ children = 'não definido nesta versão' }: { children?: ReactNode }) {
@@ -24,7 +26,8 @@ const text = (value?: string | null) => (value?.trim() ? value : <Missing />)
 // ------------------------------------------------------------------ visão geral
 
 export function OverviewTab({ series, bible }: { series: SeriesDetail; bible: SeriesBible }) {
-  const b = series.briefing as { duration?: number; format?: string; platform?: string; chapters?: number }
+  const b = series.briefing as { duration?: number; exact_duration?: boolean; format?: string; platform?: string; chapters?: number }
+  const [editDuration, setEditDuration] = useState(false)
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
       <div className="space-y-6">
@@ -62,8 +65,14 @@ export function OverviewTab({ series, bible }: { series: SeriesDetail; bible: Se
         <Card>
           <CardHeader><CardTitle>Formato</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm text-zinc-700">
-            <p>{bible.chapters.length} capítulo(s) de ~{b.duration ?? '?'} s</p>
+            <p>{bible.chapters.length} capítulo(s) de {b.exact_duration ? '' : '~'}{b.duration ? clock(b.duration) : '?'}{b.exact_duration ? ' (exata)' : ''}</p>
             <p>{b.format} · {b.platform}</p>
+            <p>Final: {EPISODE_MODES[series.episode_mode]}</p>
+            {bible.episode_mode !== series.episode_mode ? (
+              <p className="text-xs text-amber-800">Esta versão da bíblia ainda está no formato antigo ({EPISODE_MODES[bible.episode_mode].toLowerCase()}).</p>
+            ) : null}
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => setEditDuration(true)}><Timer /> Mudar duração e formato</Button>
+            <SeriesDurationDialog series={series} open={editDuration} onOpenChange={setEditDuration} />
           </CardContent>
         </Card>
         <Card>
@@ -112,6 +121,7 @@ export function LongArcTab({ series, bible }: { series: SeriesDetail; bible: Ser
 // ------------------------------------------------------------------ arco curto
 
 export function ShortArcTab({ bible }: { bible: SeriesBible }) {
+  const question = bible.episode_mode === 'pergunta'
   return (
     <div className="space-y-6">
       <Card>
@@ -134,13 +144,21 @@ export function ShortArcTab({ bible }: { bible: SeriesBible }) {
       <Card className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500">
-            <tr><th className="p-3">Cap.</th><th className="p-3">O caso do capítulo (abre e fecha nele)</th><th className="p-3">Gancho dos 3 primeiros segundos</th></tr>
+            <tr>
+              <th className="p-3">Cap.</th>
+              <th className="p-3">{question ? 'O caso do capítulo (termina na decisão)' : 'O caso do capítulo (abre e fecha nele)'}</th>
+              {question ? <th className="p-3">Tema da questão</th> : null}
+              {question ? <th className="p-3">Na resposta, ela…</th> : null}
+              <th className="p-3">Gancho dos 3 primeiros segundos</th>
+            </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {bible.chapters.map((c) => (
               <tr key={c.number} className="align-top">
                 <td className="p-3 font-medium">{c.number}. {c.title}</td>
                 <td className="p-3">{c.episode_case || <Missing />}</td>
+                {question ? <td className="p-3">{c.topic || <Missing />}</td> : null}
+                {question ? <td className="p-3"><Verdict right={c.protagonist_right} /></td> : null}
                 <td className="p-3 text-zinc-600">{c.hook}</td>
               </tr>
             ))}
@@ -149,6 +167,13 @@ export function ShortArcTab({ bible }: { bible: SeriesBible }) {
       </Card>
     </div>
   )
+}
+
+/** Modo pergunta: se a protagonista acerta a decisão do final (revelado no capítulo seguinte). */
+export function Verdict({ right }: { right?: boolean | null }) {
+  if (right === true) return <Badge tone="done">acerta</Badge>
+  if (right === false) return <Badge tone="warning">erra</Badge>
+  return <span className="text-xs text-zinc-400">sem pergunta</span>
 }
 
 // ------------------------------------------------------------------ plantações

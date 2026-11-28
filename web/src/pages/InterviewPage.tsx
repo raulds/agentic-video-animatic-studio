@@ -2,7 +2,7 @@ import { Check, Circle, Loader2, Pause, Pencil, Send, Sparkles, Wand2 } from 'lu
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import type { InterviewDetail } from '../api/client'
+import { EPISODE_MODES, type InterviewDetail } from '../api/client'
 import { useEditSheet, useFinishInterview, useInterview, useInterviewStream, useReopenInterview } from '../api/hooks'
 import { ErrorState, Loading, PageTitle } from '../components/States'
 import { Badge } from '../components/ui/badge'
@@ -11,12 +11,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input, Select, Textarea } from '../components/ui/form'
 import { cn, formatBRL } from '../lib/utils'
 
-/** A conversa com o Entrevistador (à esquerda) e a ficha que ela vai preenchendo (à direita). */
+/** A conversa com o Estrategista (à esquerda) e a ficha que ela vai preenchendo (à direita). */
 export function InterviewPage() {
   const { ref = '' } = useParams()
   const navigate = useNavigate()
   const { data, isLoading, error } = useInterview(ref)
-  const [live, setLive] = useState('')     // a mensagem do Entrevistador enquanto é escrita
+  const [live, setLive] = useState('')     // a mensagem do Estrategista enquanto é escrita
   const turn = useInterviewStream(ref, setLive)
   const finish = useFinishInterview(ref)
   const reopen = useReopenInterview(ref)
@@ -106,7 +106,7 @@ export function InterviewPage() {
           <div className="flex-1 space-y-4 overflow-y-auto p-4 lg:max-h-[calc(100vh-17rem)]">
             {data.transcript.length === 0 ? (
               <div className="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">
-                <p className="mb-3">O Entrevistador ainda não respondeu.</p>
+                <p className="mb-3">O Estrategista ainda não respondeu.</p>
                 <Button disabled={busy} onClick={() => say({ kind: 'start' })}>Começar a conversa</Button>
               </div>
             ) : null}
@@ -116,7 +116,7 @@ export function InterviewPage() {
             {sent ? <Bubble role="user" text={sent} /> : null}
             {turn.isPending && live ? <Bubble role="agent" text={live} typing /> : null}
             {turn.isPending && !live ? (
-              <div className="flex items-center gap-2 text-sm text-zinc-500"><Loader2 className="size-4 animate-spin" /> O Entrevistador está pensando…</div>
+              <div className="flex items-center gap-2 text-sm text-zinc-500"><Loader2 className="size-4 animate-spin" /> O Estrategista está pensando…</div>
             ) : null}
             {finish.isPending ? (
               <div className="flex items-center gap-2 text-sm text-zinc-500"><Loader2 className="size-4 animate-spin" /> Criando a série e pedindo a bíblia…</div>
@@ -142,7 +142,7 @@ export function InterviewPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="ghost" disabled={busy || !data.transcript.length} onClick={() => say({ kind: 'decide' })}
-                  title="O Entrevistador escolhe a melhor opção para a pergunta atual e segue">
+                  title="O Estrategista escolhe a melhor opção para a pergunta atual e segue">
                   <Wand2 /> Decide você
                 </Button>
                 <Button size="sm" variant="outline" disabled={busy} onClick={draftNow}
@@ -201,6 +201,7 @@ function SheetPanel({ interview, editable }: { interview: InterviewDetail; edita
 }
 
 const KIND_LABEL: Record<string, string> = { avulsa: 'Avulsa (um vídeo)', serie: 'Série' }
+const MODE_LABEL: Record<string, string> = EPISODE_MODES
 
 function SheetField({ interviewRef, field, label, value, required, missing, editable }: {
   interviewRef: string; field: string; label: string; value: SheetValue; required: boolean; missing: boolean; editable: boolean
@@ -209,7 +210,9 @@ function SheetField({ interviewRef, field, label, value, required, missing, edit
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const empty = value === null || value === ''
-  const shown = field === 'kind' && value ? KIND_LABEL[String(value)] : field === 'duration_s' && value ? `${value} s` : String(value ?? '')
+  const shown = field === 'kind' && value ? KIND_LABEL[String(value)]
+    : field === 'episode_mode' && value ? MODE_LABEL[String(value)]
+    : field === 'duration_s' && value ? `${value} s` : String(value ?? '')
 
   function startEditing() {
     setText(value === null ? '' : String(value))
@@ -241,6 +244,11 @@ function SheetField({ interviewRef, field, label, value, required, missing, edit
               <option value="">(ainda não decidido)</option>
               <option value="avulsa">Avulsa (um vídeo)</option>
               <option value="serie">Série</option>
+            </Select>
+          ) : field === 'episode_mode' ? (
+            <Select value={text} onChange={(e) => setText(e.target.value)}>
+              <option value="">(ainda não decidido)</option>
+              {Object.entries(MODE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Select>
           ) : field === 'chapters' || field === 'duration_s' ? (
             <Input type="number" min={field === 'chapters' ? 1 : 10} max={field === 'chapters' ? 20 : 600} value={text} onChange={(e) => setText(e.target.value)} autoFocus />

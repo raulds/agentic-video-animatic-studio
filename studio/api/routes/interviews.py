@@ -1,6 +1,6 @@
 """Entrevistas: a conversa que abre toda história nova e termina numa bíblia para aprovar.
 
-Cada mensagem é uma chamada ao Entrevistador (alguns segundos, síncrona). Ao terminar, a série é
+Cada mensagem é uma chamada ao Estrategista (alguns segundos, síncrona). Ao terminar, a série é
 criada na hora e a bíblia é escrita em segundo plano (fila "series"); a interface acompanha pelos
 eventos series.bible.*.
 """
@@ -45,19 +45,21 @@ def _turn(interview_id, text: str) -> S.TurnOut:
         raise
     except Exception as e:      # rede/API: a conversa fica salva até a última rodada
         log.exception("entrevista %s", interview_id)
-        raise HTTPException(502, f"Erro ao falar com o Entrevistador: {e}. Tente de novo.") from e
+        raise HTTPException(502, f"Erro ao falar com o Estrategista: {e}. Tente de novo.") from e
     return S.TurnOut(message=turn.message, options=turn.options, ready=turn.ready, interview=_detail(interview_id))
 
 
 @router.post("", response_model=S.InterviewDetail, status_code=201)
 def create_interview(body: S.CreateInterview):
-    """Cria a entrevista e já faz a primeira pergunta (se o Entrevistador falhar, a página oferece começar)."""
+    """Cria a entrevista e já faz a primeira pergunta (se o Estrategista falhar, a página oferece começar)."""
     chapters = body.chapters if body.kind == "serie" else 1 if body.kind == "avulsa" else None
-    prefill = StorySheet(kind=body.kind, chapters=chapters, duration_s=body.duration, notes=body.notes)
+    prefill = StorySheet(kind=body.kind, chapters=chapters, duration_s=body.duration, notes=body.notes,
+                         episode_mode=body.episode_mode)
     client_id = development.upsert_client(body.client)
     interview_id = development.start_interview(client_id, body.idea, {
         "format": body.format, "platform": body.platform, "notes": body.notes, "images": body.images,
-        "review": body.review, "budget_brl": body.budget_brl}, prefill)
+        "review": body.review, "budget_brl": body.budget_brl, "exact_duration": body.exact_duration,
+        "episode_mode": body.episode_mode}, prefill)
     try:
         development.interview_turn(interview_id, development.first_message(body.idea))
     except Exception:
@@ -82,7 +84,7 @@ def get_interview(ref: str):
 
 @router.post("/{ref}/messages", response_model=S.TurnOut)
 def send_message(ref: str, body: S.Message):
-    """Sua resposta (ou uma das opções clicáveis). O Entrevistador atualiza a ficha e pergunta de novo."""
+    """Sua resposta (ou uma das opções clicáveis). O Estrategista atualiza a ficha e pergunta de novo."""
     return _turn(_id(ref), body.text.strip())
 
 
@@ -108,7 +110,7 @@ def _input_text(interview_id, body: S.InterviewInput) -> str:
 
 @router.post("/{ref}/stream")
 async def stream_turn(ref: str, body: S.InterviewInput):
-    """Uma rodada com a mensagem do Entrevistador chegando enquanto é escrita.
+    """Uma rodada com a mensagem do Estrategista chegando enquanto é escrita.
 
     Responde NDJSON, uma linha por evento: {"type": "delta", "text": <mensagem até agora>},
     {"type": "reset"} (o validador recusou e o modelo recomeçou), {"type": "done", "turn": TurnOut}
@@ -131,7 +133,7 @@ async def stream_turn(ref: str, body: S.InterviewInput):
             await queue.put({"type": "done", "turn": out.model_dump(mode="json")})
         except Exception as e:      # rede/API: a conversa fica salva até a última rodada
             log.exception("entrevista %s", interview_id)
-            await queue.put({"type": "error", "detail": f"Erro ao falar com o Entrevistador: {e}. Tente de novo."})
+            await queue.put({"type": "error", "detail": f"Erro ao falar com o Estrategista: {e}. Tente de novo."})
 
     async def lines():
         task = asyncio.create_task(work())
@@ -152,7 +154,7 @@ async def stream_turn(ref: str, body: S.InterviewInput):
 
 @router.post("/{ref}/decide", response_model=S.TurnOut)
 def decide(ref: str):
-    """"Decide você": o Entrevistador escolhe a melhor opção para o ponto atual e segue."""
+    """"Decide você": o Estrategista escolhe a melhor opção para o ponto atual e segue."""
     return _turn(_id(ref), development.DECIDE_TEXT)
 
 

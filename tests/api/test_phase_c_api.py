@@ -3,7 +3,6 @@ do arco, previsão de custo e a entrevista em streaming (NDJSON)."""
 
 import io
 import json
-import shutil
 import wave
 
 import pytest
@@ -20,7 +19,8 @@ def api():
 
 
 def test_clients(api, tmp_path, monkeypatch):
-    shutil.copy(settings.clients_dir / "revisio.toml", tmp_path / "revisio.toml")
+    from tests.core.test_phase_c import DRAFT_PROFILE
+    (tmp_path / "revisio.toml").write_text(DRAFT_PROFILE, encoding="utf-8")
     monkeypatch.setattr(settings, "clients_dir", tmp_path)
     assert api.get("/api/clients").json() == [{"slug": "revisio", "name": "Revisio", "draft": True}]
     detail = api.get("/api/clients/revisio").json()

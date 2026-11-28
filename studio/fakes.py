@@ -134,13 +134,34 @@ def script(deps, messages) -> dict:
                        "lines": [{"speaker": "Narrador", "text": _words(words, n), "emotion": "calmo"},
                                  {"speaker": speaker, "text": _words(words, n + 3), "emotion": "animado"}]})
     title = deps.concept.working_title if deps.concept else "História de teste"
-    return {
+    out = {
         "title": title, "logline": "Uma história de teste do estúdio.", "hook": "O alarme toca.",
         "characters": [{"name": n, "role": r, "personality": "curiosa e determinada",
                         "visual_description": f"{n}: cabelo castanho, camiseta azul, tênis branco",
                         "voice_description": "jovem, animada"} for n, r in cast],
         "scenes": scenes, "call_to_action": "", "setups": setups,
     }
+    if deps.question_mode():
+        _question(deps, out, words)
+    return out
+
+
+def _question(deps, out: dict, words: int) -> None:
+    """Modo pergunta: abre com a resposta do anterior e termina com o Narrador perguntando A, B ou C."""
+    if q := deps.previous_question:
+        out["resolves_previous"] = (f"Ela escolheu {q.protagonist_choice}; a certa era {q.answer}. "
+                                    f"{q.consequence}")
+    if deps.last_chapter():
+        return
+    last = out["scenes"][-1]["lines"]
+    last.reverse()                                       # a última fala passa a ser do Narrador
+    last[-1]["text"] = f"{_words(max(1, words - 4), 7)[:-1]}: A, B ou C?"
+    right = deps.series.chapter(deps.chapter).protagonist_right
+    out["final_question"] = {
+        "decision": "O que ela faz primeiro?", "options": ["conduta certa", "distrator um", "distrator dois"],
+        "answer": "A", "protagonist_choice": "A" if right is not False else "B",
+        "consequence": "o paciente melhora" if right is not False else "o paciente piora e a chefe corrige",
+        "pearl": "o sinal que decide é o primeiro da fila"}
 
 
 def casting(deps, messages) -> dict:
@@ -230,6 +251,12 @@ def bible(deps, messages) -> dict:
     for c in data["chapters"]:
         c["episode_case"] = c.get("episode_case") or f"O caso do capítulo {c['number']}."
         c["season_progress"] = c.get("season_progress") or f"O arco avança no capítulo {c['number']}."
+    if deps.episode_mode == "pergunta":                  # ela erra no 2º, 5º, 8º...: cerca de 1 em 3
+        for c in data["chapters"]:
+            if c["number"] not in deps.locked:
+                c["topic"] = c.get("topic") or f"o tema {c['number']}"
+                if c.get("protagonist_right") is None:
+                    c["protagonist_right"] = c["number"] % 3 != 2
     if not data.get("setups"):
         if n == 1:
             data["setups"] = [{"id": "caneta", "what": "a caneta da sorte", "how": "visual", "plant_chapter": 1,
@@ -269,6 +296,7 @@ def interview_turn(deps, messages) -> dict:
                           "premise": idea or "uma história de teste", "protagonists": "Ana, que quer passar",
                           "tone": "comédia leve", "long_arc": "a Ana ganha confiança",
                           "short_arc": "caso da semana", "setups": "a caneta da sorte",
+                          "engagement": "uma pergunta para o público comentar",
                           "tropes": "plano perfeito que dá errado"},
                 "ready": False}
     if "ajustar" in _last_user_text(messages).lower():

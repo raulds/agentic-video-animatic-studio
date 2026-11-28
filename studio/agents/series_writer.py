@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, ModelRetry, RunContext
 
-from studio.llm import creative_model, load_prompt
+from studio.llm import load_prompt, writer_model
 from studio.schemas import ClientProfile
 from studio.schemas.interview import StorySheet
 from studio.schemas.series import SeriesBible, Setup
@@ -30,6 +30,7 @@ class SeriesDeps:
     previous: SeriesBible | None = None      # bíblia anterior, numa revisão
     feedback: str | None = None
     locked: list[int] = field(default_factory=list)   # capítulos já produzidos: não mudam
+    episode_mode: str = "caso"               # "caso" ou "pergunta" (ver schemas/series.py)
 
 
 series_writer = Agent(
@@ -52,6 +53,10 @@ def context(ctx: RunContext[SeriesDeps]) -> str:
             f"Capítulos: {d.chapters} | Duração de cada capítulo: ~{d.chapter_duration_s}s | "
             f"Plataforma: {d.platform} | Formato: {d.format}",
             "Plantações: de {} a {}.".format(*setup_range(d.chapters)),
+            ("Formato dos capítulos: PERGUNTA NO FINAL. Siga a seção \"Modo pergunta\" das instruções: "
+             "cada capítulo termina numa decisão em aberto e o seguinte abre com a resposta."
+             if d.episode_mode == "pergunta" and d.chapters > 1 else
+             "Formato dos capítulos: caso fechado (o caso abre e fecha em cada capítulo)."),
             "É uma HISTÓRIA AVULSA (1 capítulo): o arco longo é a transformação do protagonista dentro "
             "dela, e plantação e colheita acontecem no mesmo vídeo." if d.chapters == 1 else "",
             f"Observações: {d.notes}" if d.notes else "",
@@ -127,9 +132,11 @@ def problems(bible: SeriesBible, n: int, previous: SeriesBible | None = None,
         out.append("episode_structure (esquema do arco curto) precisa de 3 a 6 batidas.")
     for c in bible.chapters:
         if not c.episode_case.strip():
-            out.append(f"Capítulo {c.number}: escreva episode_case (o caso que abre e fecha nele).")
+            out.append(f"Capítulo {c.number}: escreva episode_case (o caso do capítulo).")
         if n > 1 and not c.season_progress.strip():
             out.append(f"Capítulo {c.number}: escreva season_progress (o que avança no arco longo).")
+    if bible.episode_mode == "pergunta" and n > 1:
+        out += question_problems(bible, n, locked)
     if not 1 <= len(bible.tropes) <= 3:
         out.append("Escolha de 1 a 3 tropos e diga se cada um é seguido ou subvertido.")
 
@@ -150,6 +157,29 @@ def problems(bible: SeriesBible, n: int, previous: SeriesBible | None = None,
                        f"num capítulo ainda não produzido (depois do {max(locked)}).")
         if s.id not in old_ids and (bad := [r for r in s.reinforce_chapters if r in locked]):
             out.append(f"[{s.id}]: os capítulos {bad} já foram produzidos; tire-os dos reforços.")
+    return out
+
+
+def wrong_range(k: int) -> tuple[int, int]:
+    """Em quantas das k perguntas a protagonista erra: cerca de 1 a cada 3 (sem erro, a pergunta perde a graça)."""
+    if k < 3:
+        return 0, k
+    return max(1, round(k * 0.2)), math.ceil(k * 0.45)
+
+
+def question_problems(bible: SeriesBible, n: int, locked: list[int]) -> list[str]:
+    out = []
+    asked = [c for c in bible.chapters if c.number < n and c.number not in locked]
+    for c in asked:
+        if not c.topic.strip():
+            out.append(f"Capítulo {c.number}: escreva topic (o tema da questão do capítulo).")
+        if c.protagonist_right is None:
+            out.append(f"Capítulo {c.number}: diga em protagonist_right se ela acerta a decisão do final.")
+    low, high = wrong_range(len(asked))
+    wrong = sum(1 for c in asked if c.protagonist_right is False)
+    if not low <= wrong <= high and all(c.protagonist_right is not None for c in asked):
+        out.append(f"Nas {len(asked)} perguntas, a protagonista precisa errar de {low} a {high} (veio {wrong}): "
+                   "se ela sempre acerta, a pergunta perde a graça; se erra demais, perde a credibilidade.")
     return out
 
 
@@ -176,7 +206,13 @@ def _slug(text: str) -> str:
 @series_writer.output_validator
 def validate(ctx: RunContext[SeriesDeps], bible: SeriesBible) -> SeriesBible:
     d = ctx.deps
+    mode = d.episode_mode if d.chapters > 1 else "caso"
+    chapters = bible.chapters
+    if mode == "pergunta":      # o último capítulo responde e fecha: não tem pergunta
+        chapters = [c.model_copy(update={"protagonist_right": None}) if c.number == d.chapters else c
+                    for c in chapters]
     bible = bible.model_copy(update={
+        "episode_mode": mode, "chapters": chapters,
         "setups": [s.model_copy(update={"id": _slug(s.id)}) for s in bible.setups]})
     if d.previous and d.locked:
         bible = preserve(d.previous, bible, d.locked)
@@ -187,4 +223,4 @@ def validate(ctx: RunContext[SeriesDeps], bible: SeriesBible) -> SeriesBible:
 
 async def run(deps: SeriesDeps):
     prompt = "Revise a bíblia." if deps.previous else "Crie a bíblia."
-    return await series_writer.run(prompt, deps=deps, model=creative_model(deps))
+    return await series_writer.run(prompt, deps=deps, model=writer_model(deps))

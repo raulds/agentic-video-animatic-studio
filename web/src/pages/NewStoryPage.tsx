@@ -2,7 +2,7 @@ import { MessagesSquare, Rocket, Zap } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import type { Schemas } from '../api/client'
+import { EPISODE_MODES, type EpisodeMode, type Schemas } from '../api/client'
 import { useClients, useCreateInterview, useCreateSeries, useCreateStory } from '../api/hooks'
 import { PageTitle } from '../components/States'
 import { Button } from '../components/ui/button'
@@ -10,10 +10,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Field, Input, Select, Textarea } from '../components/ui/form'
 
 type Kind = 'ask' | 'avulsa' | 'serie'
-type DurationChoice = 'ask' | '30' | '45' | '60' | 'other'
+type DurationChoice = 'ask' | '30' | '45' | '60' | '90' | '179' | 'other'
 
 /**
- * Começo de toda história. O caminho normal é a entrevista (o Entrevistador pergunta o que falta e
+ * Começo de toda história. O caminho normal é a entrevista (o Estrategista pergunta o que falta e
  * a conversa vira a bíblia). Os dois modos rápidos pulam a entrevista.
  */
 export function NewStoryPage() {
@@ -27,9 +27,12 @@ export function NewStoryPage() {
   const [chapters, setChapters] = useState(5)
   const [durationChoice, setDurationChoice] = useState<DurationChoice>('ask')
   const [otherDuration, setOtherDuration] = useState(40)
+  const [mode, setMode] = useState<EpisodeMode | 'ask'>('ask')
+  const episodeMode = kind === 'avulsa' || mode === 'ask' ? null : mode
   const [opts, setOpts] = useState({
     format: '9:16' as '9:16' | '16:9', platform: 'instagram' as 'instagram' | 'youtube_shorts' | 'youtube',
     images: 'gemini' as 'gemini' | 'placeholder', review: true, budget_brl: 8, notes: '', client: 'revisio',
+    exact_duration: true,
   })
   const set = <K extends keyof typeof opts>(key: K, value: (typeof opts)[K]) => setOpts((o) => ({ ...o, [key]: value }))
 
@@ -41,10 +44,10 @@ export function NewStoryPage() {
     e.preventDefault()
     const body: Schemas['CreateInterview'] = {
       ...opts, idea: idea.trim(), kind: kind === 'ask' ? null : kind,
-      chapters: kind === 'serie' ? chapters : null, duration,
+      chapters: kind === 'serie' ? chapters : null, duration, episode_mode: episodeMode,
     }
     const detail = await interview.mutateAsync(body)
-    if (!detail.transcript.length) toast.warning('O Entrevistador não respondeu. Tente começar a conversa de novo.')
+    if (!detail.transcript.length) toast.warning('O Estrategista não respondeu. Tente começar a conversa de novo.')
     navigate(`/entrevistas/${detail.short_id}`)
   }
 
@@ -55,14 +58,14 @@ export function NewStoryPage() {
   }
 
   async function startQuickSeries() {
-    const res = await quickSeries.mutateAsync({ ...opts, idea: idea.trim(), chapters, duration: duration ?? 45 })
+    const res = await quickSeries.mutateAsync({ ...opts, idea: idea.trim(), chapters, duration: duration ?? 45, episode_mode: episodeMode })
     toast.success('Série criada. O Roteirista da Série está escrevendo a bíblia.')
     navigate(`/series/${res.short_id}`)
   }
 
   return (
     <>
-      <PageTitle title="Nova história" subtitle="Toda história começa com uma conversa: o Entrevistador pergunta o que falta e a conversa vira a bíblia que você aprova." />
+      <PageTitle title="Nova história" subtitle="Toda história começa com uma conversa: o Estrategista pergunta o que falta e a conversa vira a bíblia que você aprova." />
       <form onSubmit={startInterview} className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <Card>
           <CardContent className="space-y-5 pt-4">
@@ -85,10 +88,22 @@ export function NewStoryPage() {
               </div>
             </fieldset>
 
+            <fieldset disabled={kind === 'avulsa'} className="disabled:opacity-50">
+              <legend className="mb-2 text-sm font-medium text-zinc-700">Como cada capítulo termina</legend>
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                {([['ask', 'Deixar o Estrategista perguntar'], ...Object.entries(EPISODE_MODES)] as [EpisodeMode | 'ask', string][]).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2">
+                    <input type="radio" name="episode_mode" checked={mode === value} onChange={() => setMode(value)} /> {label}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-zinc-500">Pergunta no final: o capítulo para na decisão, o Narrador dá as opções A, B e C para o público comentar, e o próximo abre com a resposta.</p>
+            </fieldset>
+
             <fieldset>
               <legend className="mb-2 text-sm font-medium text-zinc-700">Duração de cada vídeo</legend>
               <div className="flex flex-wrap items-center gap-4 text-sm">
-                {([['ask', 'Perguntar'], ['30', '30 s'], ['45', '45 s'], ['60', '60 s'], ['other', 'Outra:']] as const).map(([value, label]) => (
+                {([['ask', 'Perguntar'], ['30', '30 s'], ['45', '45 s'], ['60', '60 s'], ['90', '90 s'], ['179', '2:59 (máx. do Reels)'], ['other', 'Outra:']] as const).map(([value, label]) => (
                   <label key={value} className="flex items-center gap-2">
                     <input type="radio" name="duration" checked={durationChoice === value} onChange={() => setDurationChoice(value)} /> {label}
                   </label>
@@ -97,6 +112,10 @@ export function NewStoryPage() {
                   onChange={(e) => setOtherDuration(Number(e.target.value))} className="w-20" />
                 <span className="text-zinc-500">s</span>
               </div>
+              <label className="mt-2 flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={opts.exact_duration} onChange={(e) => set('exact_duration', e.target.checked)} />
+                <span><b>Duração exata:</b> o vídeo fecha no segundo certo (a edição completa com pausas; as vozes não são aceleradas).</span>
+              </label>
             </fieldset>
 
             <div className="grid gap-3 sm:grid-cols-3">
@@ -143,9 +162,9 @@ export function NewStoryPage() {
           <Card className="border-indigo-200">
             <CardHeader><CardTitle className="flex items-center gap-2"><MessagesSquare className="size-4" /> Entrevista (recomendado)</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm text-zinc-600">
-              <p>O Entrevistador pergunta, com opções para clicar, o que ainda não foi decidido: público, protagonistas, arco longo, arco curto, plantações e tropos. Leva de 5 a 10 respostas.</p>
+              <p>O Estrategista (retenção e crescimento no Reels) pergunta, com opções para clicar, o que ainda não foi decidido: público, gancho, protagonistas, arcos, como cada capítulo termina e o que faz o público comentar, enviar e salvar. Leva de 6 a 12 respostas.</p>
               <Button type="submit" className="w-full" disabled={busy || !ideaOk}>
-                {interview.isPending ? 'O Entrevistador está lendo a ideia…' : 'Começar entrevista'}
+                {interview.isPending ? 'O Estrategista está lendo a ideia…' : 'Começar entrevista'}
               </Button>
             </CardContent>
           </Card>

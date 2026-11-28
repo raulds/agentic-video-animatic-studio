@@ -12,7 +12,7 @@ const EMPTY = {
   character: { name: '', role: '', personality: '', want: '', obstacle: '', arc: '' } as Schemas['SeriesCharacter'],
   setup: { id: '', what: '', how: 'visual', plant_chapter: 1, plant: '', reinforce_chapters: [], payoff_chapter: 1, payoff: '' } as Schemas['Setup'],
   trope: { name: '', treatment: 'seguido', how: '' } as Schemas['Trope'],
-  chapter: (number: number): Chapter => ({ number, title: '', summary: '', episode_case: '', season_progress: '', hook: '', cliffhanger: '', brand_moment: '' }),
+  chapter: (number: number): Chapter => ({ number, title: '', summary: '', episode_case: '', topic: '', protagonist_right: null, season_progress: '', hook: '', cliffhanger: '', brand_moment: '' }),
 }
 
 /**
@@ -158,7 +158,8 @@ export function BibleEditor({ series, onDone }: { series: SeriesDetail; onDone: 
           {bible.chapters.map((c, i) => {
             const isLocked = locked.has(c.number)
             const last = i === bible.chapters.length - 1
-            const set = (key: Exclude<keyof Chapter, 'number'>) => (value: string) => patch((d) => { d.chapters[i][key] = value })
+            const set = (key: Exclude<keyof Chapter, 'number' | 'protagonist_right'>) => (value: string) => patch((d) => { d.chapters[i][key] = value })
+            const asks = bible.episode_mode === 'pergunta' && !last
             return (
               <Item key={c.number} onRemove={last && !isLocked && bible.chapters.length > 1 ? () => patch((d) => { d.chapters.pop() }) : undefined}>
                 <div className="flex items-center gap-2 text-sm font-medium">
@@ -173,6 +174,19 @@ export function BibleEditor({ series, onDone }: { series: SeriesDetail; onDone: 
                   <Field label="Arco longo: o que avança"><Textarea value={c.season_progress} className="min-h-16" onChange={(e) => set('season_progress')(e.target.value)} /></Field>
                   <Field label="Como termina"><Textarea value={c.cliffhanger} className="min-h-16" onChange={(e) => set('cliffhanger')(e.target.value)} /></Field>
                   <Field label="Momento da marca (opcional)"><Textarea value={c.brand_moment} className="min-h-16" onChange={(e) => set('brand_moment')(e.target.value)} /></Field>
+                  {asks ? (
+                    <>
+                      <Field label="Tema da questão (modo pergunta)"><Input value={c.topic} onChange={(e) => set('topic')(e.target.value)} /></Field>
+                      <Field label="Na resposta do próximo capítulo, ela…">
+                        <Select value={c.protagonist_right === true ? 'acerta' : c.protagonist_right === false ? 'erra' : ''}
+                          onChange={(e) => patch((d) => { d.chapters[i].protagonist_right = e.target.value === '' ? null : e.target.value === 'acerta' })}>
+                          <option value="">(não definido)</option>
+                          <option value="acerta">acerta</option>
+                          <option value="erra">erra</option>
+                        </Select>
+                      </Field>
+                    </>
+                  ) : null}
                 </fieldset>
               </Item>
             )

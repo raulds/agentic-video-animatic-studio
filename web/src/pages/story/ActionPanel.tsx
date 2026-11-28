@@ -1,11 +1,12 @@
-import { Check, Download, Loader2, MessageSquare, RotateCcw } from 'lucide-react'
+import { Check, Download, FilePen, Loader2, MessageSquare, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { useApprove, useRetry, useRevise } from '../../api/hooks'
+import { ReopenDialog } from '../../components/DurationDialogs'
 import { FeedbackDialog } from '../../components/FeedbackDialog'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Input } from '../../components/ui/form'
-import type { Detail } from './common'
+import { canReopen, type Detail } from './common'
 
 const APPROVE_LABEL: Record<string, string> = { script: 'Aprovar roteiro', art: 'Aprovar arte', rendering: 'Aprovar vídeo' }
 const WHERE: Record<string, string> = {
@@ -21,6 +22,13 @@ export function ActionPanel({ story }: { story: Detail }) {
   const revise = useRevise(ref)
   const retry = useRetry(ref)
   const [feedback, setFeedback] = useState(false)
+  const [reopening, setReopening] = useState(false)
+  const reopen = canReopen(story) ? (
+    <>
+      <Button variant="outline" onClick={() => setReopening(true)}><FilePen /> Reabrir roteiro</Button>
+      <ReopenDialog story={story} open={reopening} onOpenChange={setReopening} />
+    </>
+  ) : null
   const [budget, setBudget] = useState(Math.ceil(story.cost.budget_brl + 4))
   const budgetHit = story.status === 'failed' && story.status_reason.startsWith('Orçamento atingido')
 
@@ -35,6 +43,7 @@ export function ActionPanel({ story }: { story: Detail }) {
         {revisable ? (
           <Button variant="outline" onClick={() => setFeedback(true)}><MessageSquare /> Pedir ajuste</Button>
         ) : null}
+        {story.stage !== 'script' ? reopen : null}
         <Button onClick={() => approve.mutate()} disabled={approve.isPending}>
           {approve.isPending ? <Loader2 className="animate-spin" /> : <Check />} {APPROVE_LABEL[story.stage] ?? 'Aprovar'}
         </Button>
@@ -72,6 +81,7 @@ export function ActionPanel({ story }: { story: Detail }) {
     return (
       <Card className="flex flex-wrap items-center gap-3 border-emerald-200 bg-emerald-50 p-4">
         <p className="flex-1 font-medium text-emerald-800">Vídeo aprovado</p>
+        {reopen}
         {story.video ? (
           <a className="inline-flex items-center gap-2 text-sm font-medium text-emerald-800 hover:underline" href={story.video.url} download>
             <Download className="size-4" /> Baixar MP4

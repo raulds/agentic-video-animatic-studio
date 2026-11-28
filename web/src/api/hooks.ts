@@ -39,6 +39,23 @@ export function useWorkers() {
   })
 }
 
+/** Reinicia um worker (ou todos, sem id): mata o processo, inclusive um ffmpeg travado, e sobe outro.
+ * O que ele estava fazendo volta para a fila na hora e recomeça. */
+export function useRestartWorker() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (workerId?: string) =>
+      workerId
+        ? unwrap(api.POST('/api/workers/{worker_id}/restart', { params: { path: { worker_id: workerId } } }))
+        : unwrap(api.POST('/api/workers/restart')),
+    onSuccess: (out) => {
+      toast.success(out.message)
+      qc.invalidateQueries({ queryKey: ['workers'] })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+}
+
 export function useHealth() {
   return useQuery({
     queryKey: keys.health,
@@ -296,6 +313,16 @@ export function useArchiveStory(ref: string) {
   })
 }
 
+/** Volta um capítulo pronto para o roteiro, com um pedido e, se quiser, uma duração nova. */
+export function useReopen(ref: string) {
+  return useStoryAction(
+    ref,
+    (body: Schemas['Reopen']) =>
+      unwrap(api.POST('/api/stories/{ref}/reopen', { params: { path: { ref } }, body })),
+    'Roteiro reaberto. O Roteirista está fazendo a versão nova.',
+  )
+}
+
 export function useRetry(ref: string) {
   return useStoryAction(
     ref,
@@ -334,8 +361,8 @@ export function useApproveBible(ref: string) {
 export function useStartChapter(ref: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ number, force = false }: { number: number; force?: boolean }) =>
-      unwrap(api.POST('/api/series/{ref}/chapters', { params: { path: { ref } }, body: { number, force } })),
+    mutationFn: ({ number, force = false, question = null }: { number: number; force?: boolean; question?: Schemas['TargetQuestion'] | null }) =>
+      unwrap(api.POST('/api/series/{ref}/chapters', { params: { path: { ref } }, body: { number, force, question } })),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['series'] })
       qc.invalidateQueries({ queryKey: keys.dashboard })
@@ -386,6 +413,21 @@ function useSeriesAction<V>(ref: string, run: (vars: V) => Promise<Schemas['Seri
     onError: (error) => {
       if (!(error instanceof ApiError && error.problems.length)) toast.error(error.message)
     },
+  })
+}
+
+/** Duração dos capítulos da série. Responde também quais capítulos já criados só mudam reabrindo o roteiro. */
+export function useSeriesDuration(ref: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['SeriesDuration']) =>
+      unwrap(api.PUT('/api/series/{ref}/duration', { params: { path: { ref } }, body })),
+    onSuccess: (out) => {
+      qc.setQueryData(keys.series(ref), out.series)
+      qc.invalidateQueries({ queryKey: ['series'] })
+      qc.invalidateQueries({ queryKey: ['story'] })
+    },
+    onError: (error) => toast.error(error.message),
   })
 }
 
@@ -502,7 +544,7 @@ export function useCreateInterview() {
 type TurnInput = { kind: 'message'; text: string } | { kind: 'decide' } | { kind: 'start' }
 
 /**
- * A rodada em streaming: a mensagem do Entrevistador chega enquanto é escrita (`onText`). O servidor
+ * A rodada em streaming: a mensagem do Estrategista chega enquanto é escrita (`onText`). O servidor
  * manda NDJSON: delta (a mensagem até agora), reset (o modelo recomeçou), done (a rodada salva) ou error.
  */
 export function useInterviewStream(ref: string, onText: (text: string) => void) {
@@ -535,7 +577,7 @@ export function useInterviewStream(ref: string, onText: (text: string) => void) 
           else throw new ApiError(502, event.detail)
         }
       }
-      throw new ApiError(502, 'A conexão com o Entrevistador caiu. A conversa ficou salva; tente de novo.')
+      throw new ApiError(502, 'A conexão com o Estrategista caiu. A conversa ficou salva; tente de novo.')
     },
     onSuccess: (turn) => qc.setQueryData(keys.interview(ref), turn.interview),
     onError: (error) => {

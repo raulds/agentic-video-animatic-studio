@@ -23,7 +23,7 @@ from studio.agents.series_writer import SeriesDeps, preserve, problems
 from studio.db import session
 from studio.db.models import BibleVersion, Client, Interview, Series, Story
 from studio.pipeline import repo
-from studio.schemas import Briefing, ClientProfile
+from studio.schemas import Briefing, ClientProfile, TargetQuestion
 from pydantic import ValidationError
 
 from studio.schemas.interview import LABELS, InterviewTurn, StorySheet
@@ -114,7 +114,7 @@ def _save_turn(interview_id: uuid.UUID, text: str, result) -> InterviewTurn:
 
 
 def interview_turn(interview_id: uuid.UUID, text: str) -> InterviewTurn:
-    """Uma rodada: a sua mensagem vai para o Entrevistador, que atualiza a ficha e responde."""
+    """Uma rodada: a sua mensagem vai para o Estrategista, que atualiza a ficha e responde."""
     observability.setup("cli")
     deps, history = _load_turn(interview_id)
     result = asyncio.run(interviewer.run(deps, text, history))
@@ -178,7 +178,7 @@ def update_sheet(interview_id: uuid.UUID, fields: dict) -> StorySheet:
         raise DevelopmentError(f"Campos que não existem na ficha: {sorted(unknown)}")
     with session() as s:
         iv = s.get(Interview, interview_id, with_for_update=True)
-        data = {**iv.sheet, **{k: (None if v in ("", None) and k in ("kind", "chapters", "duration_s") else v)
+        data = {**iv.sheet, **{k: (None if v in ("", None) and k in ("kind", "chapters", "duration_s", "episode_mode") else v)
                                for k, v in fields.items()}}
         try:
             sheet = StorySheet.model_validate(data)
@@ -202,7 +202,9 @@ def close_interview(interview_id: uuid.UUID) -> uuid.UUID:
         chapters = 1 if kind == "avulsa" else (sheet.chapters or DEFAULT_CHAPTERS)
         o = iv.options
         briefing = {"idea": iv.idea or sheet.premise, "chapters": chapters,
-                    "duration": sheet.duration_s or DEFAULT_DURATION_S, "format": o.get("format", "9:16"),
+                    "duration": sheet.duration_s or DEFAULT_DURATION_S,
+                    "exact_duration": bool(o.get("exact_duration")), "format": o.get("format", "9:16"),
+                    "episode_mode": sheet.episode_mode or o.get("episode_mode") or "caso",
                     "platform": o.get("platform", "instagram"), "notes": o.get("notes", ""),
                     "sheet": sheet.model_dump(mode="json"), "interview_id": str(iv.id)}
         if iv.series_id:
@@ -230,11 +232,14 @@ def finish_interview(interview_id: uuid.UUID) -> tuple[uuid.UUID, str]:
 
 def create_series(client_id: uuid.UUID, idea: str, chapters: int, duration: int, format: str = "9:16",
                   platform: str = "instagram", notes: str = "", images: str = "gemini",
-                  budget_brl: float | None = None, review: bool = True) -> uuid.UUID:
+                  budget_brl: float | None = None, review: bool = True,
+                  exact_duration: bool = False, episode_mode: str = "caso") -> uuid.UUID:
     """Série no modo rápido (sem entrevista): só a briefing; a bíblia vem de `write_bible`/`request_bible`."""
     with session() as s:
         se = Series(client_id=client_id, briefing={"idea": idea, "chapters": chapters, "duration": duration,
-                                                   "format": format, "platform": platform, "notes": notes},
+                                                   "exact_duration": exact_duration,
+                                                   "episode_mode": episode_mode, "format": format,
+                                                   "platform": platform, "notes": notes},
                     options={"images": images, "budget_brl": budget_brl, "review": review})
         s.add(se)
         s.flush()
@@ -260,7 +265,7 @@ def write_bible(series_id: uuid.UUID, feedback: str | None = None) -> str:
             platform=b["platform"], format=b["format"], notes=b.get("notes", ""),
             sheet=StorySheet.model_validate(b["sheet"]) if b.get("sheet") else None,
             previous=SeriesBible.model_validate(se.bible) if se.bible else None,
-            feedback=feedback, locked=_locked(s, series_id))
+            feedback=feedback, locked=_locked(s, series_id), episode_mode=b.get("episode_mode", "caso"))
     result = asyncio.run(series_writer.run(deps))
     with session() as s:
         s.get(Series, series_id, with_for_update=True).cost_usd += _cost(result)
@@ -322,13 +327,15 @@ def run_bible_job(series_id: uuid.UUID, feedback: str | None, kind: str = "bible
 
     Sem retentativa automática: uma falha vira o botão Tentar de novo.
     """
+    from dramatiq.middleware.time_limit import TimeLimitExceeded
+
     events.publish(f"series.{kind}.started", "", entity_id=str(series_id))
     try:
         if kind == "proposal":
             write_proposal(series_id)
         else:
             write_bible(series_id, feedback)
-    except Exception as e:
+    except (Exception, TimeLimitExceeded) as e:    # sem pegar o tempo esgotado, ficava "escrevendo" para sempre
         with session() as s:
             se = s.get(Series, series_id)
             se.bible_status, se.bible_error = "failed", f"{type(e).__name__}: {e}"[:2000]
@@ -382,7 +389,7 @@ def write_proposal(series_id: uuid.UUID) -> None:
             client=client, idea=b["idea"], chapters=len(bible.chapters), chapter_duration_s=b["duration"],
             platform=b["platform"], format=b["format"], notes=b.get("notes", ""),
             sheet=StorySheet.model_validate(b["sheet"]) if b.get("sheet") else None,
-            previous=bible, feedback=feedback, locked=_locked(s, series_id))
+            previous=bible, feedback=feedback, locked=_locked(s, series_id), episode_mode=b.get("episode_mode", "caso"))
         base_version = se.bible_version
     result = asyncio.run(series_writer.run(deps))
     with session() as s:
@@ -554,7 +561,8 @@ def previous_art_pending(s, series_id, number: int) -> int | None:
     return None
 
 
-def start_chapter(series_id: uuid.UUID, number: int, force: bool = False) -> uuid.UUID:
+def start_chapter(series_id: uuid.UUID, number: int, force: bool = False,
+                  question: TargetQuestion | None = None) -> uuid.UUID:
     """Começa a produção de um capítulo (vira uma história normal, com a bíblia como contexto).
 
     Sem `force`, recusa se a arte do capítulo anterior ainda não foi aprovada: o cânone só fixa o
@@ -579,7 +587,9 @@ def start_chapter(series_id: uuid.UUID, number: int, force: bool = False) -> uui
         prefix = (f"Capítulo {number} de {len(bible.chapters)} da série \"{bible.title}\": "
                   if len(bible.chapters) > 1 else f"\"{bible.title}\": ")
         briefing = Briefing(idea=f"{prefix}{outline.title}. {outline.summary}", platform=b["platform"],
-                            format=b["format"], target_duration_s=b["duration"], notes=b.get("notes", ""))
+                            format=b["format"], target_duration_s=b["duration"],
+                            exact_duration=bool(b.get("exact_duration")), notes=b.get("notes", ""),
+                            question=question)
         options = {k: v for k, v in se.options.items() if v is not None}
         story = Story(client_id=se.client_id, briefing=briefing.model_dump(mode="json"),
                       options={**options, "review": options.get("review", True)}, stage="concept",
@@ -589,6 +599,64 @@ def start_chapter(series_id: uuid.UUID, number: int, force: bool = False) -> uui
         story_id = story.id
     events.publish("story.created", story_id, series=str(series_id), chapter=number)
     return story_id
+
+
+# ------------------------------------------------------------------ duração
+
+MODE_FEEDBACK = {
+    "pergunta": ("Mude o formato dos capítulos para PERGUNTA NO FINAL (seção \"Modo pergunta\"): o arco curto "
+                 "passa a ter as 5 batidas (a resposta, a noite anterior com lacuna, o caso, o beco, a pergunta); "
+                 "cada capítulo, menos o último, ganha topic e protagonist_right (ela erra em cerca de 1 a cada 3) "
+                 "e termina na decisão em aberto; o seguinte abre com a resposta. Mantenha personagens, mundo, "
+                 "arco longo, plantações e tropos."),
+    "caso": ("Mude o formato dos capítulos para CASO FECHADO: cada caso abre e fecha dentro do capítulo, com "
+             "desfecho e gancho para o próximo; sem pergunta em aberto. Mantenha o resto."),
+}
+
+
+def set_episode_mode(series_id: uuid.UUID, mode: str) -> bool:
+    """Muda o formato dos capítulos da série (vale para os próximos). Se a série já tem bíblia, pede ao
+    Roteirista da Série uma versão nova nesse formato, que você aprova; retorna se pediu."""
+    if mode not in MODE_FEEDBACK:
+        raise DevelopmentError(f"Formato desconhecido: {mode} (use caso ou pergunta)")
+    with session() as s:
+        se = s.get(Series, series_id, with_for_update=True)
+        if mode == se.briefing.get("episode_mode", "caso"):
+            return False
+        if se.bible and se.bible_status == "writing":
+            raise DevelopmentError("O Roteirista da Série está trabalhando nesta série; espere terminar "
+                                   "para mudar o formato.")
+        se.briefing = {**se.briefing, "episode_mode": mode}                         # JSONB: reatribuir
+        rewrite = bool(se.bible)
+    if rewrite:
+        request_bible(series_id, feedback=MODE_FEEDBACK[mode])
+    events.publish("series.format", "", entity_id=str(series_id), mode=mode)
+    return rewrite
+
+
+def set_series_duration(series_id: uuid.UUID, seconds: int, exact: bool,
+                        apply_to_chapters: bool = False, episode_mode: str | None = None) -> list[int]:
+    """Muda a duração dos capítulos da série (vale para os próximos). Com `apply_to_chapters`, muda
+    também os capítulos já criados e retorna os que já têm roteiro: esses só mudam de tamanho
+    reabrindo o roteiro (`orchestrator.reopen_script`). Com `episode_mode`, muda também o formato
+    (ver `set_episode_mode`)."""
+    if episode_mode is not None:
+        set_episode_mode(series_id, episode_mode)
+    with session() as s:
+        se = s.get(Series, series_id, with_for_update=True)
+        se.briefing = {**se.briefing, "duration": seconds, "exact_duration": exact}     # JSONB: reatribuir
+        if not apply_to_chapters:
+            return []
+        written = []
+        for story in s.scalars(select(Story).where(Story.series_id == series_id).order_by(Story.chapter)):
+            set_briefing_duration(story, seconds, exact)
+            if repo.current_artifact(s, story.id, "script") is not None:
+                written.append(story.chapter)
+        return written
+
+
+def set_briefing_duration(story: Story, seconds: int, exact: bool) -> None:
+    story.briefing = {**story.briefing, "target_duration_s": seconds, "exact_duration": exact}
 
 
 # ------------------------------------------------------------------ arquivo
